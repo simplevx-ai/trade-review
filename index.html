@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>매매 복기 — 내 모의 선물 기록 분석</title>
+<meta name="description" content="나스닥 선물 연습·코인 선물 모의투자 기록을 가져와 진입·청산·추가 진입·시작 크기·보유 방식·거래량 급증과 숏스퀴즈 장면을 되짚는 공부용 복기 앱.">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><img src="icons/icon-192.png" alt=""><span>매매 복기</span><em>공부용</em></div>
+  <div class="filters">
+    <select id="fApp" aria-label="앱"><option value="all">두 앱 모두</option><option value="nq">나스닥 선물</option><option value="btc">코인 선물</option></select>
+    <select id="fAcct" aria-label="계좌"><option value="live">실시간 계좌</option><option value="replay">과거 재생 계좌</option><option value="all">둘 다</option></select>
+  </div>
+</header>
+<nav class="tabs" id="tabs">
+  <button data-t="sum" class="on">요약</button><button data-t="list">거래</button><button data-t="mkt">시장 장면</button><button data-t="rules">규칙</button><button data-t="set">설정</button>
+</nav>
+<main>
+  <section id="v-sum" class="view"></section>
+  <section id="v-list" class="view hide"></section>
+  <section id="v-detail" class="view hide"></section>
+  <section id="v-mkt" class="view hide">
+    <div class="row-ctl">
+      <select id="mApp"><option value="nq">나스닥(XYZ100)</option><option value="btc">비트코인(BTC-USDT)</option></select>
+      <select id="mRange"><option value="15m:672">15분봉 · 7일</option><option value="1h:1440">1시간봉 · 60일</option><option value="5m:576">5분봉 · 2일</option></select>
+      <button id="mGo" class="btn">불러오기</button>
+    </div>
+    <div id="mChart" class="chart"></div>
+    <div id="mOut"></div>
+  </section>
+  <section id="v-rules" class="view hide"></section>
+  <section id="v-set" class="view hide"></section>
+</main>
+<p class="foot">연습(모의) 기록을 되짚는 공부용 앱입니다. 실제 매수·매도 권유가 아니고, 표시는 지난 데이터를 결과를 알고 본 것입니다.</p>
+<div class="toasts" id="toasts"></div>
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js"></script>
+<script src="js/data.js"></script>
+<script src="js/ind.js"></script>
+<script src="js/feed.js"></script>
+<script src="js/analyze.js"></script>
+<script src="updater.js"></script>
+<script>const APP_VERSION = '0.1.0';</script>
+<script src="js/app.js"></script>
+</body>
+</html>
