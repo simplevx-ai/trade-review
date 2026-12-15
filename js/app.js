@@ -172,7 +172,7 @@
         const eq = D.info[a].cash;
         const z = Analyze.sizing(a, eq, A, a === 'nq' ? 20 : 1, price, null);
         if (!z) continue;
-        if (a === 'nq') h += '<p><b>나스닥</b> 계좌 ' + money(eq, 'nq') + ' → 한 번에 잃어도 되는 돈 1% = <b>' + money(z.risk, 'nq') + '</b>. 손절 거리 ATR 2배(1시간봉) = ' + z.stop.toFixed(1) + '포인트 → ' + (z.mnq > 0 ? '<b>MNQ ' + z.mnq + '계약</b>' : '<b class="wrn">MNQ 1계약도 1%를 넘어요</b>(1계약 손절 손실 = 계좌의 ' + pct(z.stop * 2 / eq * 100, 2) + '). 손절을 더 가까운 구조로 잡거나(짧은 봉) 쉬기') + (z.nq ? ' 또는 NQ ' + z.nq + '계약' : ' (NQ는 1계약도 너무 큼)') + '. 2%까지 늘려도 MNQ ' + z.mnqMax + '계약. 이때 쓰는 증거금은 계좌의 ' + pct(z.mnq * 4054 / eq * 100) + '.</p>';
+        if (a === 'nq') h += '<p><b>나스닥</b> 계좌 ' + money(eq, 'nq') + ' → 한 번에 잃어도 되는 돈 1% = <b>' + money(z.risk, 'nq') + '</b>. 손절 거리 ATR 2배(1시간봉) = ' + z.stop.toFixed(1) + '포인트 → ' + (z.mnq > 0 ? '<b>MNQ ' + z.mnq + '계약</b>' : '<b class="wrn">MNQ 1계약도 1%를 넘어요</b>(1계약 손절 손실 = 계좌의 ' + pct(z.stop * 2 / eq * 100, 2) + '). 손절을 더 가까운 구조로 잡거나(짧은 봉) 쉬기') + (z.nq ? ' 또는 NQ ' + z.nq + '계약' : ' (NQ는 1계약도 너무 큼)') + '. 2%까지 늘려도 MNQ ' + z.mnqMax + '계약.' + (z.mnq > 0 ? ' 이때 쓰는 증거금은 계좌의 ' + pct(z.mnq * 4054 / eq * 100) + '.' : '') + '</p>';
         else h += '<p><b>비트코인</b> 계좌 ' + money(eq, 'btc') + ' → 1% = <b>' + money(z.risk, 'btc') + '</b>. 손절 거리 ATR 2배(1시간봉) = ' + z.stop.toFixed(0) + ' USDT → <b>' + z.btc + ' BTC</b> (계좌의 ' + z.notionalX.toFixed(1) + '배 크기). 레버리지 10배면 증거금은 계좌의 ' + pct(z.btc * price / 10 / eq * 100) + '.</p>';
       } catch (e) { h += '<p class="mut">' + APPN[a] + ' 시세를 받지 못했어요: ' + esc(e.message) + '</p>'; }
     }
