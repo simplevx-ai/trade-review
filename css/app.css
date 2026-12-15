@@ -68,6 +68,7 @@ table.t td.n, table.t th.n { text-align: right; white-space: nowrap; }
 .g { display: inline-block; min-width: 28px; text-align: center; font-weight: 800; border-radius: 6px; padding: 1px 7px; color: #000; }
 .g.A { background: #44d483; } .g.B { background: #9be15d; } .g.C { background: #f0d03a; } .g.D { background: #f5b04a; } .g.F { background: #ff7a8e; }
 .tag { display: inline-block; font-size: 12.5px; line-height: 1.5; padding: 1px 8px; border-radius: 10px; background: var(--p3); color: var(--tx2); margin: 2px 4px 2px 0; }
+.tag.mon { background: rgba(106, 168, 255, .14); color: #b9d5ff; } .tag.wrn { background: #3a2a0c; color: #ffd391; }
 .tag.bad { background: #3a1420; color: #ffc0cc; } .tag.ok { background: #10301e; color: #b4f4cd; }
 .chart { height: 400px; border: 1px solid var(--line); border-radius: 10px; margin: 10px 0; position: relative; overflow: hidden; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: var(--fs-sm); color: var(--tx2); margin: 6px 0 10px; }

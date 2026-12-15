@@ -19,6 +19,16 @@
   const dur = (ms) => { if (!fin(ms)) return '-'; const m = Math.round(ms / 60e3); if (m < 60) return m + '분'; const h = m / 60; if (h < 48) return h.toFixed(h < 10 ? 1 : 0) + '시간'; return (h / 24).toFixed(1) + '일'; };
   const APPN = { nq: '나스닥', btc: '코인' };
   const MKT = { nq: '나스닥 선물', btc: '비트코인 선물' };
+  // 나스닥 월물: 들어간 때의 주력 월물(만기 주 월요일에 다음 월물로 넘어감, 나스닥 앱과 같은 계산)
+  const monOf = (t) => (window.Months ? Months.at(t).front : null);
+  function monTag(t) {
+    if (t.app !== 'nq') return '';
+    const c = monOf(t.openedAt); if (!c) return '';
+    const end = t.open ? Date.now() : t.closedAt, c2 = monOf(end);
+    let s = '<span class="tag mon" title="' + c.name + ' · 만기 ' + c.expDay + ' · 롤오버 ' + c.rollDay + '">' + c.code + ' ' + c.short + '</span>';
+    if (c2 && c2.code !== c.code) s += '<span class="tag wrn" title="보유 중에 ' + c.rollDay + ' 롤오버가 지나갔어요. 실제 시장이면 ' + c2.code + '로 넘겨야 해요">롤오버 넘김 → ' + c2.code + '</span>';
+    return s;
+  }
   const unit = (t) => (t.app === 'nq' ? t.inst + ' ' + t.maxQty + '계약' : (+t.maxQty).toFixed(4) + ' BTC');
   function toast(title, msg, kind) {
     const el = document.createElement('div');
@@ -145,6 +155,7 @@
     h += '<div class="box">' + styleAdvice(S) + '</div>';
     // 방향
     h += '<h3>방향별</h3><p>' + ['long', 'short'].map((k) => { const g = S.sides[k]; return (k === 'long' ? '롱' : '숏') + ': ' + (g ? g.n + '번 · 승률 ' + pct(g.win / g.n * 100, 0) + ' · 합계 ' + sm(g.total, unitApp) : '없음'); }).join(' &nbsp;|&nbsp; ') + '</p>';
+    if (P.app === 'nq') h += monthBox(T);
     // 시작 크기
     h += sizingBox();
     // 오늘 지킬 규칙
@@ -175,6 +186,17 @@
     if (fin(S.holdWin) && fin(S.holdLoss)) t += '<p>이긴 거래 평균 보유 ' + dur(S.holdWin) + ', 진 거래 평균 보유 ' + dur(S.holdLoss) + '. ' + (S.holdLoss > S.holdWin * 1.3 ? '<b class="wrn">진 거래를 더 오래 들고 있어요 — "이익은 빨리 자르고 손실은 버티는" 습관 신호.</b>' : '진 거래를 더 오래 끌지는 않았어요.') + '</p>';
     t += '<p class="mut sm">연구 결과: 대만 단타 개인의 1% 미만만 꾸준히 이익(Barber 외 2014), 브라질 선물 단타를 300일 넘게 한 사람의 97%가 손실(Chague 외 2019). 거래가 잦을수록 수수료가 이익을 깎아서, 추세 쪽 스윙이 단타·스캘핑보다 덜 가혹하다는 게 보수적인 결론이에요.</p>';
     return t;
+  }
+  function monthBox(T) {
+    if (!window.Months) return '';
+    const now = Months.at(Date.now());
+    const g = new Map();
+    for (const t of T) { const c = monOf(t.openedAt); if (!c) continue; const k = c.code; const o = g.get(k) || { c, n: 0, open: 0, net: 0, roll: 0 }; o.n++; if (t.open) o.open++; else o.net += t.net || 0; const c2 = monOf(t.open ? Date.now() : t.closedAt); if (c2 && c2.code !== k) o.roll++; g.set(k, o); }
+    let h = '<h2>월물별</h2><div class="box"><p>지금 주력 월물: <b class="acc">' + now.front.code + ' ' + now.front.name + '</b> · 만기 ' + now.front.expDay + (now.expiring ? ' · <span class="wrn">' + now.expiring.code + '(' + now.expiring.short + ')은 ' + now.expiring.expDay + ' 만기, 롤오버 주간</span>' : ' · 다음 롤오버 ' + now.front.rollDay) + '</p>';
+    if (g.size) h += '<div class="tscroll"><table class="t stack"><thead><tr><th>월물</th><th class="n">거래</th><th class="n">끝난 거래 손익</th><th class="n">롤오버 넘긴 거래</th></tr></thead><tbody>' +
+      [...g.values()].sort((a, b) => b.c.exp - a.c.exp).map((o) => '<tr><td><b>' + o.c.code + '</b> ' + o.c.name + '</td><td class="n">' + o.n + (o.open ? ' (진행 ' + o.open + ')' : '') + '</td><td class="n">' + sm(o.net, 'nq') + '</td><td class="n">' + (o.roll ? '<span class="wrn">' + o.roll + '번</span>' : '0') + '</td></tr>').join('') + '</tbody></table></div>';
+    h += '<p class="mut sm">들어간 시각의 주력 월물로 나눠요. 나스닥 앱처럼 만기 주 월요일(롤오버)에 다음 월물로 넘어가요. 연습 앱 시세는 지수 기반이라 실제 월물 가격 차이(베이시스)는 없어요.</p></div>';
+    return h;
   }
   function sizingBox() { return '<h2>지금 계좌로 시작 크기</h2><div class="box" id="sizeBox"><p class="mut">지금 변동성(1시간봉 ATR)을 받아 계산하는 중…</p></div>'; }
   async function fillSizing() {
@@ -208,7 +230,7 @@
     h += '<div class="tscroll"><table class="t stack"><thead><tr><th>점수</th><th>시작</th><th>종목</th><th>방향</th><th class="n">크기</th><th class="n">보유</th><th class="n">손익</th><th>찾은 것</th></tr></thead><tbody>';
     for (const t of D.trades) {
       const r = resOf(t);
-      h += '<tr class="trow" data-k="' + esc(t.key) + '"><td><span class="g ' + r.grade + '">' + r.grade + '</span></td><td>' + dt(t.openedAt) + '</td><td>' + (t.acct === 'replay' ? '<span class="tag">과거 재생</span>' : (t.app === 'nq' ? t.inst : 'BTCUSDT')) + '</td><td class="' + (t.side === 'long' ? 'pos' : 'neg') + '">' + (t.side === 'long' ? '롱' : '숏') + '</td><td class="n">' + unit(t) + '</td><td class="n">' + dur(t.holdMs) + '</td><td class="n">' + (t.open ? '<span class="tag">진행 중</span>' : sm(t.net, t.app)) + '</td><td class="wide">' + (r.lite.mistakes.map((m) => '<span class="tag bad">' + esc(m.t.replace(/\(.*\)/, '')) + '</span>').join('') || '<span class="tag ok">깨끗</span>') + (FULL.has(t.key) ? '' : ' <span class="mut sm">(차트 전)</span>') + '</td></tr>';
+      h += '<tr class="trow" data-k="' + esc(t.key) + '"><td><span class="g ' + r.grade + '">' + r.grade + '</span></td><td>' + dt(t.openedAt) + '</td><td>' + (t.acct === 'replay' ? '<span class="tag">과거 재생</span>' : (t.app === 'nq' ? t.inst + ' ' + monTag(t) : 'BTCUSDT')) + '</td><td class="' + (t.side === 'long' ? 'pos' : 'neg') + '">' + (t.side === 'long' ? '롱' : '숏') + '</td><td class="n">' + unit(t) + '</td><td class="n">' + dur(t.holdMs) + '</td><td class="n">' + (t.open ? '<span class="tag">진행 중</span>' : sm(t.net, t.app)) + '</td><td class="wide">' + (r.lite.mistakes.map((m) => '<span class="tag bad">' + esc(m.t.replace(/\(.*\)/, '')) + '</span>').join('') || '<span class="tag ok">깨끗</span>') + (FULL.has(t.key) ? '' : ' <span class="mut sm">(차트 전)</span>') + '</td></tr>';
     }
     h += '</tbody></table></div>';
     el.innerHTML = h;
@@ -268,7 +290,7 @@
     }
   }
   function head(t, r) {
-    return '<h2><span class="g ' + r.grade + '">' + r.grade + '</span> ' + APPN[t.app] + ' ' + (t.side === 'long' ? '<span class="pos">롱</span>' : '<span class="neg">숏</span>') + ' ' + unit(t) + ' · ' + (t.open ? '진행 중' : sm(t.net, t.app)) + '</h2>' +
+    return '<h2><span class="g ' + r.grade + '">' + r.grade + '</span> ' + APPN[t.app] + ' ' + (t.side === 'long' ? '<span class="pos">롱</span>' : '<span class="neg">숏</span>') + ' ' + unit(t) + ' ' + monTag(t) + ' · ' + (t.open ? '진행 중' : sm(t.net, t.app)) + '</h2>' +
       '<p class="mut sm">' + dt(t.openedAt) + ' → ' + (t.open ? '지금' : dt(t.closedAt)) + ' (' + dur(t.holdMs) + ', ' + Analyze.STYLE_KO[Analyze.styleOf(t.holdMs)] + ') · 평균 진입 ' + px(t.openAvg) + (t.closeAvg ? ' · 평균 정리 ' + px(t.closeAvg) : '') + ' · 끝: ' + esc(t.how) +
       (fin(t.eq0) ? ' · 시작 때 계좌 ' + money(t.eq0, t.app) : '') + (fin(r.lite.effLev) ? ' · 계좌 대비 ' + r.lite.effLev.toFixed(1) + '배' : '') + (fin(r.lite.r) ? ' · ' + r.lite.r.toFixed(2) + 'R' : '') + '</p>';
   }
@@ -287,7 +309,12 @@
   const VOL = {}; // 시장별로 2분 동안 다시 받지 않음
   async function volNow(app) {
     const c = VOL[app];
-    if (c && Date.now() - c.at < 120e3) return c.v;
+    if (c && c.v && Date.now() - c.at < 120e3) return c.v;
+    if (c && c.p) return c.p;
+    const p = volFetch(app); VOL[app] = { at: 0, p };
+    try { return await p; } catch (e) { delete VOL[app]; throw e; }
+  }
+  async function volFetch(app) {
     const b = await Feed.recent(app, '1h', 300);
     if (!b || b.length < 60) throw new Error('시세가 모자라요');
     const atr = Ind.atr(b, 14), A = atr[atr.length - 1];
@@ -367,8 +394,8 @@
     const stopNow = 2 * v.A, stopMed = 2 * v.med;
     let size = '';
     if (fin(eq) && eq > 0) {
-      if (nq) { const n1 = Math.floor(eq * 0.01 / (stopNow * 2)), n0 = Math.floor(eq * 0.01 / (stopMed * 2)); size = '<p>계좌 ' + money(eq, 'nq') + ' · 1% 규칙(손절 = ATR 2배)으로 MNQ: 평소 <b>' + n0 + '계약</b> → 지금 <b class="' + (n1 < n0 ? 'wrn' : '') + '">' + n1 + '계약</b>' + (n1 < 1 ? ' <span class="wrn">(1계약도 1%를 넘어요 — 쉬거나 손절을 더 가까운 구조로)</span>' : '') + '</p>'; }
-      else { const q1 = eq * 0.01 / stopNow, q0 = eq * 0.01 / stopMed; size = '<p>계좌 ' + money(eq, 'btc') + ' · 1% 규칙(손절 = ATR 2배)으로 평소 <b>' + q0.toFixed(4) + ' BTC</b> → 지금 <b class="' + (q1 < q0 ? 'wrn' : '') + '">' + q1.toFixed(4) + ' BTC</b></p>'; }
+      if (nq) { const n1 = Math.floor(eq * 0.01 / (stopNow * 2)), n0 = Math.floor(eq * 0.01 / (stopMed * 2)); size = '<p>실시간 계좌 ' + money(eq, 'nq') + ' · 1% 규칙(손절 = ATR 2배)으로 MNQ: 평소 <b>' + n0 + '계약</b> → 지금 <b class="' + (n1 < n0 ? 'wrn' : '') + '">' + n1 + '계약</b>' + (n1 < 1 ? ' <span class="wrn">(1계약도 1%를 넘어요 — 쉬거나 손절을 더 가까운 구조로)</span>' : '') + '</p>'; }
+      else { const q1 = eq * 0.01 / stopNow, q0 = eq * 0.01 / stopMed; size = '<p>실시간 계좌 ' + money(eq, 'btc') + ' · 1% 규칙(손절 = ATR 2배)으로 평소 <b>' + q0.toFixed(4) + ' BTC</b> → 지금 <b class="' + (q1 < q0 ? 'wrn' : '') + '">' + q1.toFixed(4) + ' BTC</b></p>'; }
     }
     const trend = v.last > v.e20 && v.e20 > v.e50 ? '<span class="pos">오름 추세</span> <small class="mut">가격 > 20EMA > 50EMA</small>' : v.last < v.e20 && v.e20 < v.e50 ? '<span class="neg">내림 추세</span> <small class="mut">가격 < 20EMA < 50EMA</small>' : '<span class="mut">방향 섞임</span> <small class="mut">20·50EMA 사이</small>';
     vb.innerHTML = '<p><b>지금 변동성</b> <span class="level ' + L.c + '">' + L.t + '</span> <span class="mut sm">1시간봉 · ' + dt(v.t) + ' 봉까지</span></p>' +
@@ -378,15 +405,15 @@
     if (hb && hb.isConnected) hb.innerHTML = holdHtml(a, v);
   }
   function holdHtml(a, v) {
-    const open = D.trades.filter((t) => t.open && t.app === a);
+    const open = D.trades.filter((t) => t.open && t.app === a && t.acct === 'live'); // 과거 재생 계좌는 지금 시세와 시각이 달라 빼요
     if (!open.length) return '<p><b>지금 들고 있는 포지션이 없어요.</b> ' + (v ? '참고로 지금 시세의 샹들리에 값은 롱 <b>' + px(v.hi22 - 3 * v.A) + '</b> · 숏 <b>' + px(v.lo22 + 3 * v.A) + '</b>이에요(1시간봉 최근 22봉 최고·최저 ± ATR 3배). 들어간 뒤에는 들어간 뒤의 최고·최저가로 다시 계산해요.' : '') + '</p>';
     return '<p><b>지금 들고 있는 포지션</b></p>' + open.map((t) => {
       const L = t.side === 'long';
-      let s = '<div class="chk"><span class="ic">' + (L ? '🟢' : '🔴') + '</span><div><b>' + (L ? '롱' : '숏') + ' ' + unit(t) + ' · 평균 진입 ' + px(t.openAvg) + (t.acct === 'replay' ? ' <span class="tag">과거 재생</span>' : '') + '</b>';
+      let s = '<div class="chk"><span class="ic">' + (L ? '🟢' : '🔴') + '</span><div><b>' + (L ? '롱' : '숏') + ' ' + unit(t) + ' ' + monTag(t) + ' · 평균 진입 ' + px(t.openAvg) + (t.acct === 'replay' ? ' <span class="tag">과거 재생</span>' : '') + '</b>';
       if (v) {
         // 샹들리에: 들어간 뒤(1시간봉) 가장 좋았던 가격에서 ATR 3배
-        const since = v.b.filter((x) => x.time + 3600e3 > t.openedAt);
-        const best = since.length ? (L ? Math.max(...since.map((x) => x.high)) : Math.min(...since.map((x) => x.low))) : v.last;
+        const since = v.b.filter((x) => x.time >= t.openedAt).concat([{ high: Math.max(t.openAvg, v.last), low: Math.min(t.openAvg, v.last) }]);
+        const best = L ? Math.max(...since.map((x) => x.high)) : Math.min(...since.map((x) => x.low));
         const ch = L ? best - 3 * v.A : best + 3 * v.A;
         const hit = L ? v.last <= ch : v.last >= ch;
         const up = (L ? v.last - t.openAvg : t.openAvg - v.last);
@@ -438,9 +465,9 @@
   function playbook() {
     return '<h2>거래량 터지며 급등·급락할 때 (보수적인 방법)</h2><div class="box"><ul class="plain">' +
       '<li><b>숏스퀴즈 의심</b>(떨어지던 중 거래량 3배 넘게 터지며 직전 20봉 고점 돌파): 첫 급등 봉을 <b>따라 사지 않기</b>. 출발점(돌파 지점)까지 되돌아와 지지되는지 보고, 거래량이 줄며 눌릴 때 작게. 숏은 급등 중에 잡지 않기 — 윗꼬리·거래량 감소·전 고점 돌파 실패를 본 뒤에.</li>' +
-      '<li><b>롱 청산 쏟아짐 의심</b>(오르던 중 거래량 터지며 저점 이탈): 반대로 생각. 첫 급락 봉에 숏 추격 금지, 떨어지는 칼날 롱도 금지. 되돌림이 이전 지지(이제 저항)에서 막히는지 확인.</li>' +
+      '<li><b>롱 강제청산 쏟아짐 의심</b>(오르던 중 거래량 터지며 저점 이탈): 반대로 생각. 첫 급락 봉에 숏 추격 금지, 떨어지는 칼날 롱도 금지. 되돌림이 이전 지지(이제 저항)에서 막히는지 확인.</li>' +
       '<li><b>들고 있는 포지션 반대로 터지면</b>: 버티기보다 줄이거나 손절. 물타기 금지.</li>' +
-      '<li><b>코인</b>: 펀딩비가 계속 마이너스 + 가격이 안 빠지면 숏이 몰린 상태(스퀴즈 준비). 급등하며 미결제약정이 크게 줄면 숏 강제 청산이 일어나는 중.</li>' +
+      '<li><b>코인</b>: 펀딩비가 계속 마이너스 + 가격이 안 빠지면 숏이 몰린 상태(스퀴즈 준비). 급등하며 미결제약정이 크게 줄면 숏 강제청산이 일어나는 중.</li>' +
       '<li>위 표의 "추격했다면"과 "되돌림 기다렸다면"을 비교해, 이 시장에서 어느 쪽이 나았는지 직접 확인하세요.</li></ul></div>';
   }
 
@@ -450,7 +477,7 @@
     const src = (list) => '<ul class="src sm">' + list.map(([t, u]) => '<li>' + esc(t) + ' — <a href="' + u + '" target="_blank" rel="noopener">' + u + '</a></li>').join('') + '</ul>';
     $('v-rules').innerHTML = '<h2>이 앱이 쓰는 규칙과 출처</h2><p class="mut sm">여러 출처가 함께 권하는 보수적인 규칙만 골랐어요. 출처끼리 숫자가 다르면 더 조심스러운 쪽을 썼습니다.</p>' +
       '<div class="box"><b>1. 크기: 한 번에 계좌의 1% (많아도 ' + R.riskMax + '%)</b><p>수량 = (계좌 × 1%) ÷ (손절 거리 × 1포인트 값). MNQ 1포인트 $2, NQ $20. 손절이 없으면 ATR ' + R.stopAtr + '배를 손절로 가정해 계산해요. CME는 초보에게 1~3%, 대부분은 1%.</p>' + src([['CME 교육 — Proper Position Size', 'https://cmegroup.com/education/courses/trade-and-risk-management/proper-position-size.html'], ['CME 교육 — The 2% Rule', 'https://www.cmegroup.com/education/courses/trade-and-risk-management/the-2-percent-rule.html'], ['EBC 1% 리스크 규칙', 'https://www.ebc.com/kr/forex/311407.html']]) + '</div>' +
-      '<div class="box"><b>2. 레버리지: 계좌 대비 ' + R.levWarn.btc + '배 넘으면 경고, ' + R.levBad.btc + '배 넘으면 과다</b><p>레버리지가 클수록 청산가가 진입가에 가까워져요. 손절이 청산가보다 먼저 걸리게 정해야 해요. 초보 코인 레버리지 권고는 2배 이하~5배(출처마다 다름).</p>' + src([['OKX — How to set leverage', 'https://www.okx.com/learn/how-to-set-leverage-on-x-perps'], ['OKX — When would my order be liquidated', 'https://www.okx.com/learn/when-would-my-order-be-liquidated'], ['CoinEx 아카데미 — 강제 청산 줄이기', 'https://www.coinex.com/ko/academy/detail/158-what-is-forced-liquidation-and-how-to-mitigate-liquidation-risks']]) + '</div>' +
+      '<div class="box"><b>2. 레버리지: 계좌 대비 ' + R.levWarn.btc + '배 넘으면 경고, ' + R.levBad.btc + '배 넘으면 과다</b><p>레버리지가 클수록 강제청산가가 진입가에 가까워져요. 손절이 청산가보다 먼저 걸리게 정해야 해요. 초보 코인 레버리지 권고는 2배 이하~5배(출처마다 다름).</p>' + src([['OKX — How to set leverage', 'https://www.okx.com/learn/how-to-set-leverage-on-x-perps'], ['OKX — When would my order be liquidated', 'https://www.okx.com/learn/when-would-my-order-be-liquidated'], ['CoinEx 아카데미 — 강제청산 줄이기', 'https://www.coinex.com/ko/academy/detail/158-what-is-forced-liquidation-and-how-to-mitigate-liquidation-risks']]) + '</div>' +
       '<div class="box"><b>3. 손절 위치: 직전 스윙 너머 또는 ATR 1~2배</b><p>보통 흔들림에 걸리는 곳(ATR ' + R.tightAtr + '배보다 가까움)은 피하고, ATR ' + R.wideAtr + '배보다 멀면 크기를 줄여요. 터틀은 2N(ATR 2배), 레이너 테오는 눌림 저점에서 ATR 1배 아래.</p>' + src([['CME — Controlling Risk', 'https://cmegroup.com/education/courses/trade-and-risk-management/controlling-risk.html'], ['StockCharts — Chandelier Exit', 'https://chartschool.stockcharts.com/table-of-contents/technical-indicators-and-overlays/technical-overlays/chandelier-exit'], ['Rayner Teo — 50-day MA', 'https://www.tradingwithrayner.com/50-day-moving-average']]) + '</div>' +
       '<div class="box"><b>4. 진입: 추세 쪽, 추격 말고 되돌림</b><p>20·50EMA로 추세를 보고 그 방향만. 진입가가 20EMA에서 ATR ' + R.chaseAtr + '배 넘게 떨어져 있거나 직전 3봉이 ATR ' + R.impulseAtr + '배 넘게 움직였으면 "추격". VWAP은 단타의 기준선이지 그 자체로 신호는 아님.</p>' + src([['Rayner Teo — 50-day MA', 'https://www.tradingwithrayner.com/50-day-moving-average'], ['Babypips — VWAP', 'https://www.babypips.com/learn/forex/how-to-use-volume-weighted-average-price-vwap'], ['Tastytrade — VWAP', 'https://tastytrade.com/learn/platforms-and-tools/charts/what-is-vwap/']]) + '</div>' +
       '<div class="box"><b>5. 추가 진입: 이익 중에만(불타기), 물타기 금지</b><p>터틀: ATR 0.5배씩 유리하게 갈 때마다 1단위, 최대 4단위, 더할 때마다 전체 손절을 마지막 진입에서 2N으로. 손실 중 추가(물타기)는 "절대 하지 말 것"(StoneX)~"초보에게 비추천"(Babypips).</p>' + src([['TrendSpider — Turtle Trading', 'https://trendspider.com/learning-center/richard-dennis-turtle-trading-strategy/'], ['Wikipedia — Pyramid trading', 'https://en.wikipedia.org/wiki/Pyramid_trading'], ['StoneX — The number one rule of trading', 'https://futures.stonex.com/blog/the-number-one-rule-of-trading'], ['Babypips — Scaling into losing positions', 'https://www.babypips.com/school/scaling-into-losing-positions.html']]) + '</div>' +
@@ -463,10 +490,16 @@
   // ---------- 설정 ----------
   function renderSet() {
     const i = D.info;
-    $('v-set').innerHTML = '<h2>기록 가져오기</h2><div class="box"><p>' + ['nq', 'btc'].map((a) => APPN[a] + ': ' + (i[a] ? i[a].from : '-')).join(' · ') + '</p>' +
+    const L = Data.linkStatus();
+    const row = (a) => { const s = L[a], o = s.own; return '<tr><td><b>' + MKT[a] + '</b></td><td>' + (o ? '<span class="pos">✓ 연결됨</span>' : s.imp ? '<span class="wrn">가져온 파일 사용</span>' : '<span class="neg">이 브라우저에 기록 없음</span>') + '</td><td class="n">' + (o ? o.trades + '번' + (o.open ? ' · 진행 ' + o.open : '') : '-') + '</td><td class="n">' + (o && o.last ? dt(o.last) : '-') + '</td></tr>'; };
+    let lk = '<h2>연습 앱 연동</h2><div class="box"><div class="tscroll"><table class="t stack"><thead><tr><th>연습 앱</th><th>상태</th><th class="n">끝난 거래</th><th class="n">마지막 체결</th></tr></thead><tbody>' + row('nq') + row('btc') + '</tbody></table></div>' +
+      '<p class="sm">세 앱이 같은 주소(' + esc(location.host || '이 기기') + ')에 있어서, <b>같은 기기 · 같은 브라우저</b>로 열면 따로 설정 없이 두 연습 앱 기록을 바로 읽어요(읽기만, 바꾸지 않음). 연습 앱에서 거래하면 이 화면으로 돌아올 때 새로 읽어요.</p>' +
+      '<ul class="plain sm mut"><li><b>안드로이드(크롬)</b>: 크롬에서 열든, 홈 화면에 설치한 앱으로 열든 같은 기록을 써요.</li><li><b>아이폰</b>: 홈 화면에 추가한 아이콘은 앱마다 저장 공간이 따로라 서로 못 읽어요. 세 앱 모두 <b>사파리에서 그대로</b> 열거나, 아래 "파일로 내보내기 → 가져오기"를 쓰세요.</li><li><b>다른 컴퓨터·다른 브라우저</b>(크롬↔엣지, 시크릿 창 포함): 기록이 따로예요. 파일로 옮기세요.</li><li>브라우저 "사이트 데이터 삭제"를 하면 연습 기록도 함께 지워져요.</li></ul></div>';
+    $('v-set').innerHTML = lk + '<h2>기록 가져오기</h2><div class="box"><p>' + ['nq', 'btc'].map((a) => APPN[a] + ': ' + (i[a] ? i[a].from : '-')).join(' · ') + '</p>' +
       '<p class="mut sm">같은 폰·같은 브라우저의 두 앱 기록은 자동으로 읽어요(읽기만, 두 앱 기록은 바꾸지 않음). 다른 기기 기록은 그 기기에서 "파일로 내보내기" → 여기서 "파일로 가져오기".</p>' +
       '<div class="row-ctl"><button class="btn" id="btnExp">이 기기 기록 파일로 내보내기</button><label class="btn">파일로 가져오기<input type="file" id="inImp" accept=".json,application/json" class="hide"></label><button class="btn" id="btnClr">가져온 파일 지우기</button></div></div>' +
       '<h2>앱 정보</h2><div class="box"><p>매매 복기 v' + APP_VERSION + '</p><p><a href="../nq-futures-sim/" style="color:#8ab4ff">나스닥 선물 연습 열기</a> · <a href="../btc-rotation-sim/" style="color:#8ab4ff">코인 선물 모의투자 열기</a></p>' + (window.updButton ? window.updButton(APP_VERSION) : '') + '</div>';
+    labelTables($('v-set'));
     $('btnExp').onclick = () => { const blob = new Blob([Data.exportText()], { type: 'application/json' }); const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = '매매기록_' + new Date().toISOString().slice(0, 10) + '.json'; a.click(); };
     $('inImp').onchange = async (e) => { const f = e.target.files[0]; if (!f) return; const r = Data.importText(await f.text()); toast(r.ok ? '가져옴' : '못 가져옴', r.msg, r.ok ? 'ok' : 'bad'); refresh(); };
     $('btnClr').onclick = () => { Data.clearImport(); toast('지웠어요', '가져온 파일 기록만 지웠어요', 'ok'); refresh(); };

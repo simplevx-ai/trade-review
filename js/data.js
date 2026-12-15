@@ -91,6 +91,17 @@ const Data = (() => {
     return { trades: out, info };
   }
 
-  return { load, importText, clearImport, exportText, KEYS };
+  // 연동 점검: 같은 주소·같은 브라우저의 두 연습 앱 기록이 보이는지
+  function linkStatus() {
+    const out = {};
+    for (const app of ['nq', 'btc']) {
+      const { own, imp } = rawOf(app);
+      const one = (raw) => { if (!raw || !raw.S) return null; const S = raw.S; const fills = (S.fills || []).concat((raw.R && raw.R.fills) || []); const last = fills.reduce((m, f) => Math.max(m, f.t || 0), 0); const open = S.pos ? ['long', 'short'].filter((k) => S.pos[k] && S.pos[k].qty > 0).length : 0; return { trades: (S.posHist || []).length + ((raw.R && raw.R.posHist) || []).length, open, last, inst: S.inst || null }; };
+      out[app] = { key: KEYS[app], own: one(own), imp: one(imp) };
+    }
+    return out;
+  }
+
+  return { load, importText, clearImport, exportText, linkStatus, KEYS };
 })();
 if (typeof module !== 'undefined') module.exports = Data;

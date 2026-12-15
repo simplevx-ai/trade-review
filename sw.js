@@ -1,6 +1,6 @@
 // 앱 화면 파일을 저장해 빨리 열리게 한다(시세는 항상 새로 받음).
-const CACHE = 'tradereview-v0.2.0';
-const FILES = ['./', 'index.html', 'css/app.css', 'js/data.js', 'js/ind.js', 'js/feed.js', 'js/analyze.js', 'js/app.js', 'updater.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
+const CACHE = 'tradereview-v0.2.1';
+const FILES = ['./', 'index.html', 'css/app.css', 'js/data.js', 'js/months.js', 'js/ind.js', 'js/feed.js', 'js/analyze.js', 'js/app.js', 'updater.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
 const LIB = 'https://cdn.jsdelivr.net/npm/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js';
 
 self.addEventListener('install', (e) => {

@@ -65,7 +65,7 @@ const Analyze = (() => {
     }
     // 이익을 손실로 끝냄
     if (!tr.open && fin(tr.mfe) && tr.mfe > 0 && tr.net < 0 && fin(eq0) && tr.mfe > eq0 * 0.003) m.push({ k: 'giveback', w: 10, t: '이익 중이던 거래를 손실로 끝냄', d: '한때 +' + tr.mfe.toFixed(2) + '까지 갔다가 ' + tr.net.toFixed(2) + '로 끝났어요. 이익이 손절 거리만큼 나면 손절을 본전으로 올리는 규칙이 도움이 됩니다.' });
-    if (tr.liq) m.push({ k: 'liq', w: 25, t: '강제 청산', d: '계좌(증거금)가 0원이 되어 정리됐어요.' });
+    if (tr.liq) m.push({ k: 'liq', w: 25, t: '강제청산', d: '계좌(증거금)가 0원이 되어 남은 포지션이 반대매매로 모두 정리됐어요.' });
     // R 배수: 손절을 정했을 때만(처음 진입가~손절 × 처음 수량)
     let r = null;
     if (!tr.open && tr.slEver && fin(tr.sl) && tr.lots.length) { const risk = Math.abs(tr.lots[0].px - tr.sl) * tr.lots[0].qty * tr.mult; if (risk > 0) r = tr.net / risk; }
@@ -115,8 +115,8 @@ const Analyze = (() => {
     return out;
   }
   function fundingAt(list, t) { let v = null; for (const f of list) { if (f.t <= t) v = f.rate; else break; } return v; }
-  const EV_SHORT = { sqUp: '스퀴즈?', sqDown: '롱청산?', brkUp: '돌파', brkDown: '이탈', volUp: '', volDown: '' };
-  const EV_KO = { sqUp: '숏스퀴즈 의심', sqDown: '롱 청산 쏟아짐 의심', brkUp: '거래량 돌파(위)', brkDown: '거래량 이탈(아래)', volUp: '거래량 급증(양봉)', volDown: '거래량 급증(음봉)' };
+  const EV_SHORT = { sqUp: '스퀴즈?', sqDown: '롱 청산?', brkUp: '돌파', brkDown: '이탈', volUp: '', volDown: '' };
+  const EV_KO = { sqUp: '숏스퀴즈 의심', sqDown: '롱 강제청산 쏟아짐 의심', brkUp: '거래량 돌파(위)', brkDown: '거래량 이탈(아래)', volUp: '거래량 급증(양봉)', volDown: '거래량 급증(음봉)' };
 
   // 장면 통계: 종류별 횟수, 12봉 뒤 평균, 되돌림 비율, 추격 vs 기다림
   function eventStats(evs) {
@@ -219,7 +219,7 @@ const Analyze = (() => {
     for (const e of evs.slice(0, 6)) marks.push({ t: e.t, px: e.px, kind: e.type, txt: EV_SHORT[e.type] });
     const hurt = evs.filter((e) => (e.up ? 1 : -1) !== d && (e.type === 'sqUp' || e.type === 'sqDown' || e.type.startsWith('brk')));
     if (evs.length) checks.push({ k: 'events', ok: hurt.length ? false : null, t: '거래 중 급변 장면', d: evs.slice(0, 4).map((e) => EV_KO[e.type] + '(' + time(e.t) + ', 거래량 평소의 ' + e.vol.toFixed(1) + '배)').join(' · ') + (evs.length > 4 ? ' 외 ' + (evs.length - 4) + '번' : '') + (hurt.length ? '. 내 방향 반대로 터진 장면이 있었어요 — 이런 봉이 나오면 버티기보다 줄이는 게 보수적입니다.' : '') });
-    // 9) 청산 원인 / 청산 위험
+    // 9) 강제청산 원인 / 강제청산 위험
     if (tr.liq || tr.open) {
       const causes = [];
       if (!tr.slEver) causes.push('손절이 없어서 손실이 멈출 곳이 없었어요');
@@ -229,8 +229,8 @@ const Analyze = (() => {
       if (fin(tr.liq0) && fin(A) && A > 0) {
         const dist = Math.abs(E - tr.liq0), dp = dist / E * 100;
         const dr = mk.dayRange; // 진입 전 20일 하루 평균 폭(%), 실제 일봉으로 계산
-        causes.push('진입 때 청산가까지 ' + fmt(dist) + '(' + dp.toFixed(1) + '%, ' + mk.tf + '봉 ATR의 ' + (dist / A).toFixed(1) + '배)' + (fin(dr) ? ' — 진입 전 20일 하루 고가~저가 폭(가운데 값)은 ' + dr.toFixed(1) + '%' + (dp < dr ? '라 하루 흔들림 안에 들어오는 거리' : '') : ''));
-        lines.push({ px: tr.liq0, color: '#FF8A00', title: '진입 때 청산가' });
+        causes.push('진입 때 강제청산가까지 ' + fmt(dist) + '(' + dp.toFixed(1) + '%, ' + mk.tf + '봉 ATR의 ' + (dist / A).toFixed(1) + '배)' + (fin(dr) ? ' — 진입 전 20일 하루 고가~저가 폭(가운데 값)은 ' + dr.toFixed(1) + '%' + (dp < dr ? '라 하루 흔들림 안에 들어오는 거리' : '') : ''));
+        lines.push({ px: tr.liq0, color: '#FF8A00', title: '진입 때 강제청산가' });
       }
       if (hurt.length) causes.push('거래 중 반대 방향으로 거래량 터진 장면(' + EV_KO[hurt[0].type] + ')');
       // 손절했다면
@@ -240,8 +240,8 @@ const Analyze = (() => {
         if (hit) { causes.push('ATR 2배 손절(' + fmt(sp) + ')이었다면 ' + time(hit) + '에 약 −' + (tr.lots[0].qty * stopDist * tr.mult).toFixed(2) + ' 손실로 끝났어요'); marks.push({ t: hit, px: sp, kind: 'stop', txt: '손절' }); }
       }
       out.liqCauses = causes;
-      if (tr.liq) checks.push({ k: 'liq', ok: false, t: '청산된 이유', d: causes.join(' · ') || '원인을 찾을 기록이 부족해요' });
-      else if (causes.length) checks.push({ k: 'liq', ok: null, t: '지금 청산 위험', d: causes.join(' · ') });
+      if (tr.liq) checks.push({ k: 'liq', ok: false, t: '강제청산된 이유', d: causes.join(' · ') || '원인을 찾을 기록이 부족해요' });
+      else if (causes.length) checks.push({ k: 'liq', ok: null, t: '지금 강제청산 위험', d: causes.join(' · ') });
     }
     // 10) 익절 효율
     if (!tr.open && fin(tr.mfe) && tr.mfe > 0 && tr.net > 0) checks.push({ k: 'exit', ok: tr.net >= tr.mfe * R.capture, t: '익절 효율', d: '가장 좋았을 때 +' + tr.mfe.toFixed(2) + ', 실제 ' + tr.net.toFixed(2) + ' (' + (tr.net / tr.mfe * 100).toFixed(0) + '%를 가져감).' });
