@@ -9,26 +9,32 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
+<div class="stick">
 <header class="top">
   <div class="brand"><img src="icons/icon-192.png" alt=""><span>매매 복기</span><em>공부용</em></div>
-  <div class="filters">
-    <select id="fApp" aria-label="앱"><option value="all">두 앱 모두</option><option value="nq">나스닥 선물</option><option value="btc">코인 선물</option></select>
-    <select id="fAcct" aria-label="계좌"><option value="live">실시간 계좌</option><option value="replay">과거 재생 계좌</option><option value="all">둘 다</option></select>
+  <div class="mktsw" id="mktSw" role="tablist" aria-label="시장 고르기">
+    <button data-a="nq" role="tab"><b>나스닥 선물</b><small>NQ · MNQ</small></button>
+    <button data-a="btc" role="tab"><b>비트코인 선물</b><small>BTCUSDT</small></button>
   </div>
+  <select id="fAcct" aria-label="계좌"><option value="live">실시간 계좌</option><option value="replay">과거 재생 계좌</option><option value="all">두 계좌 함께</option></select>
 </header>
 <nav class="tabs" id="tabs">
-  <button data-t="sum" class="on">요약</button><button data-t="list">거래</button><button data-t="mkt">시장 장면</button><button data-t="rules">규칙</button><button data-t="set">설정</button>
+  <button data-t="sum" class="on">요약</button><button data-t="list">거래</button><button data-t="cope">변동성·보유법</button><button data-t="mkt">시장 장면</button><button data-t="rules">규칙</button><button data-t="set">설정</button>
 </nav>
+</div>
 <main>
   <section id="v-sum" class="view"></section>
   <section id="v-list" class="view hide"></section>
   <section id="v-detail" class="view hide"></section>
+  <section id="v-cope" class="view hide"></section>
   <section id="v-mkt" class="view hide">
     <div class="row-ctl">
-      <select id="mApp"><option value="nq">나스닥(XYZ100)</option><option value="btc">비트코인(BTC-USDT)</option></select>
+      <span class="mkname" id="mName"></span>
       <select id="mRange"><option value="15m:672">15분봉 · 7일</option><option value="1h:1440">1시간봉 · 60일</option><option value="5m:576">5분봉 · 2일</option></select>
       <button id="mGo" class="btn">불러오기</button>
     </div>
@@ -46,7 +52,7 @@
 <script src="js/feed.js"></script>
 <script src="js/analyze.js"></script>
 <script src="updater.js"></script>
-<script>const APP_VERSION = '0.1.2';</script>
+<script>const APP_VERSION = '0.2.0';</script>
 <script src="js/app.js"></script>
 </body>
 </html>

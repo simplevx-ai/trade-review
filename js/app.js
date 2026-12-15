@@ -6,7 +6,8 @@
   const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const fin = (x) => typeof x === 'number' && isFinite(x);
   const PK = 'tradereview-pref-v1';
-  const P = Object.assign({ app: 'all', acct: 'live', tab: 'sum', mApp: 'nq', mRange: '15m:672' }, (() => { try { return JSON.parse(localStorage.getItem(PK) || '{}'); } catch (e) { return {}; } })());
+  const P = Object.assign({ app: 'nq', acct: 'live', tab: 'sum', mApp: 'nq', mRange: '15m:672' }, (() => { try { return JSON.parse(localStorage.getItem(PK) || '{}'); } catch (e) { return {}; } })());
+  if (P.app !== 'nq' && P.app !== 'btc') P.app = 'nq'; // v0.2.0: '두 앱 모두' 없앰 — 시장별로 따로 봄
   const saveP = () => { try { localStorage.setItem(PK, JSON.stringify(P)); } catch (e) {} };
 
   // ---------- 숫자 꾸미기 ----------
@@ -17,6 +18,7 @@
   const dt = (t) => { if (!t) return '-'; const d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const dur = (ms) => { if (!fin(ms)) return '-'; const m = Math.round(ms / 60e3); if (m < 60) return m + '분'; const h = m / 60; if (h < 48) return h.toFixed(h < 10 ? 1 : 0) + '시간'; return (h / 24).toFixed(1) + '일'; };
   const APPN = { nq: '나스닥', btc: '코인' };
+  const MKT = { nq: '나스닥 선물', btc: '비트코인 선물' };
   const unit = (t) => (t.app === 'nq' ? t.inst + ' ' + t.maxQty + '계약' : (+t.maxQty).toFixed(4) + ' BTC');
   function toast(title, msg, kind) {
     const el = document.createElement('div');
@@ -24,6 +26,14 @@
     el.innerHTML = '<b>' + esc(title) + '</b>' + (msg ? '<div class="mut sm">' + esc(msg) + '</div>' : '');
     $('toasts').prepend(el);
     setTimeout(() => el.remove(), 4000);
+  }
+
+  // 표 칸 이름을 각 칸에 붙여 둠(폰에서 카드처럼 보일 때 씀)
+  function labelTables(root) {
+    (root || document).querySelectorAll('table.t.stack').forEach((tb) => {
+      const hs = [...tb.querySelectorAll('thead th')].map((th) => th.textContent.trim());
+      tb.querySelectorAll('tbody tr').forEach((tr) => [...tr.children].forEach((td, i) => { if (!td.hasAttribute('data-l')) td.setAttribute('data-l', hs[i] || ''); }));
+    });
   }
 
   // ---------- 데이터 ----------
@@ -41,20 +51,28 @@
   function show(tab) {
     P.tab = tab; saveP();
     document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === tab));
-    for (const v of ['sum', 'list', 'detail', 'mkt', 'rules', 'set']) $('v-' + v).classList.toggle('hide', v !== tab);
+    for (const v of ['sum', 'list', 'detail', 'cope', 'mkt', 'rules', 'set']) $('v-' + v).classList.toggle('hide', v !== tab);
     window.scrollTo(0, 0);
     render();
   }
   $('tabs').onclick = (e) => { const b = e.target.closest('button'); if (b) show(b.dataset.t); };
-  $('fApp').value = P.app; $('fAcct').value = P.acct;
-  $('fApp').onchange = () => { P.app = $('fApp').value; saveP(); refresh(); };
+  $('fAcct').value = P.acct;
+  function setApp(a) {
+    P.app = a; saveP();
+    document.body.classList.toggle('a-btc', a === 'btc'); document.body.classList.toggle('a-nq', a === 'nq');
+    document.querySelectorAll('#mktSw button').forEach((b) => { const on = b.dataset.a === a; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+    $('mName').textContent = a === 'nq' ? '나스닥100 선물 (XYZ100 시세)' : '비트코인 선물 (OKX BTC-USDT)';
+    $('mOut').innerHTML = ''; if (mChart) { try { mChart.remove(); } catch (e) {} mChart = null; } $('mChart').innerHTML = '';
+  }
+  $('mktSw').onclick = (e) => { const b = e.target.closest('button'); if (b && b.dataset.a !== P.app) { setApp(b.dataset.a); FULL.clear(); refresh(); } };
   $('fAcct').onchange = () => { P.acct = $('fAcct').value; saveP(); refresh(); };
   function render() {
     if (P.tab === 'sum') renderSum();
     else if (P.tab === 'list') renderList();
     else if (P.tab === 'rules') renderRules();
     else if (P.tab === 'set') renderSet();
-    else if (P.tab === 'mkt') { $('mApp').value = P.mApp; $('mRange').value = P.mRange; }
+    else if (P.tab === 'cope') renderCope();
+    else if (P.tab === 'mkt') { $('mRange').value = P.mRange; }
   }
 
   // ---------- 차트 도우미 ----------
@@ -92,7 +110,7 @@
     }
     return ch;
   }
-  const LEGEND = '<div class="legend"><span><i style="background:#FFD60A"></i>매수</span><span><i style="background:#FF4FD8"></i>매도·정리</span><span><i style="background:#FF8A00"></i>강제 청산</span><span><i style="background:#3DD6F5"></i>추가 후보</span><span><i style="background:#fff"></i>기다렸다면</span><span><i style="background:#ff5a5a"></i>손절했다면</span><span><i style="background:#B06CFF"></i>스퀴즈·거래량 3배</span><span><i style="background:#e8b04a"></i>20EMA</span><span><i style="background:#5aa0ff"></i>50EMA</span><span><i style="background:rgba(255,255,255,.6)"></i>VWAP</span></div>';
+  const LEGEND = '<div class="legend"><span><i style="background:#FFD60A"></i>매수</span><span><i style="background:#FF4FD8"></i>매도·정리</span><span><i style="background:#FF8A00"></i>강제청산</span><span><i style="background:#3DD6F5"></i>추가 후보</span><span><i style="background:#fff"></i>기다렸다면</span><span><i style="background:#ff5a5a"></i>손절했다면</span><span><i style="background:#B06CFF"></i>스퀴즈·거래량 3배</span><span><i style="background:#e8b04a"></i>20EMA</span><span><i style="background:#5aa0ff"></i>50EMA</span><span><i style="background:rgba(255,255,255,.6)"></i>VWAP</span></div>';
 
   // ---------- 요약 ----------
   let sumChart = null;
@@ -102,16 +120,14 @@
     const hasAny = Object.values(D.info).some((i) => i.has);
     if (!hasAny) { el.innerHTML = noData(); return; }
     const S = Analyze.summary(T, resOf);
-    const apps = P.app === 'all' ? ['nq', 'btc'] : [P.app];
-    const mixed = apps.length > 1;
-    const unitApp = mixed ? 'nq' : apps[0];
-    let h = '<h2>한눈에</h2>';
-    h += '<p class="mut sm">' + apps.map((a) => APPN[a] + ': ' + (D.info[a] && D.info[a].has ? D.info[a].from + ' 기록' : '기록 없음')).join(' · ') + (mixed ? ' · 금액은 두 앱을 그냥 더한 값($·USDT)' : '') + '</p>';
+    const unitApp = P.app;
+    let h = '<h2>' + MKT[P.app] + ' 한눈에</h2>';
+    h += '<p class="mut sm">' + (D.info[P.app] && D.info[P.app].has ? D.info[P.app].from + ' 기록' : '기록 없음') + ' · 금액 단위 ' + (P.app === 'nq' ? '달러($)' : 'USDT') + ' · 다른 시장은 위의 시장 버튼으로 바꿔 보세요</p>';
     if (!S.n) { h += '<div class="box">아직 끝난 거래가 없어요. ' + (S.open ? '진행 중인 포지션 ' + S.open + '개는 거래 탭에서 볼 수 있어요.' : '') + '</div>'; el.innerHTML = h + sizingBox(); fillSizing(); return; }
     h += '<div class="cards">' + [
       ['끝난 거래', S.n + '번' + (S.open ? ' (+진행 ' + S.open + ')' : '')], ['승률', pct(S.winRate, 0)], ['기대값(1번 평균)', sm(S.exp, unitApp)],
       ['손익비(평균 이익÷손실)', fin(S.payoff) ? S.payoff.toFixed(2) : '-'], ['총 손익', sm(S.total, unitApp)], ['최대 낙폭', sm(S.mdd, unitApp)],
-      ['강제 청산', S.liq + '번'], ['최대 연속 손실', S.maxStreak + '번'], ['평균 R', fin(S.avgR) ? S.avgR.toFixed(2) + 'R (' + S.rN + '번)' : '손절 정한 거래 없음'],
+      ['강제청산', S.liq + '번'], ['최대 연속 손실', S.maxStreak + '번'], ['평균 R', fin(S.avgR) ? S.avgR.toFixed(2) + 'R (' + S.rN + '번)' : '손절 정한 거래 없음'],
       ['수수료 합계', money(S.fees, unitApp)], ['계좌 대비 1번 평균', fin(S.expPct) ? pct(S.expPct, 2) : '-'], ['하루 2% 넘게 잃은 날', S.badDays + '일 / ' + S.days + '일'],
     ].map(([k, v]) => '<div class="card"><dt>' + k + '</dt><dd>' + v + '</dd></div>').join('') + '</div>';
     h += '<h2>손익 흐름</h2><div id="sumChart" class="chart" style="height:220px"></div>';
@@ -119,12 +135,12 @@
     h += '<h2>가장 비싼 실수</h2>';
     if (S.mistakes.length) {
       const worst = Math.max(...S.mistakes.map((m) => Math.abs(Math.min(0, m.net))), 1);
-      h += '<div class="tscroll"><table class="t"><thead><tr><th>실수</th><th class="n">횟수</th><th class="n">그 거래들 손익 합</th><th class="n">1번 평균</th><th class="n">실수 없는 거래 평균</th><th style="width:22%"></th></tr></thead><tbody>' +
+      h += '<div class="tscroll"><table class="t stack"><thead><tr><th>실수</th><th class="n">횟수</th><th class="n">그 거래들 손익 합</th><th class="n">1번 평균</th><th class="n">실수 없는 거래 평균</th><th style="width:22%"></th></tr></thead><tbody>' +
         S.mistakes.map((m) => '<tr><td>' + esc(m.t) + '</td><td class="n">' + m.n + '</td><td class="n">' + sm(m.net, unitApp) + '</td><td class="n">' + sm(m.avg, unitApp) + '</td><td class="n">' + sm(m.avgWithout, unitApp) + '</td><td><div class="bar"><i style="width:' + (Math.abs(Math.min(0, m.net)) / worst * 100).toFixed(0) + '%"></i></div></td></tr>').join('') + '</tbody></table></div>';
       h += '<p class="mut sm">실수 없이 한 거래: ' + S.clean + '번. 위에서부터 고치면 손실이 가장 많이 줄어요.</p>';
     } else h += '<div class="box">찾은 실수가 없어요.</div>';
     // 보유 방식
-    h += '<h2>나에게 맞는 보유 방식</h2><div class="tscroll"><table class="t"><thead><tr><th>방식</th><th class="n">횟수</th><th class="n">승률</th><th class="n">1번 평균</th><th class="n">합계</th><th class="n">수수료</th></tr></thead><tbody>' +
+    h += '<h2>나에게 맞는 보유 방식</h2><div class="tscroll"><table class="t stack"><thead><tr><th>방식</th><th class="n">횟수</th><th class="n">승률</th><th class="n">1번 평균</th><th class="n">합계</th><th class="n">수수료</th></tr></thead><tbody>' +
       ['scalp', 'day', 'swing'].map((k) => { const g = S.styles[k]; return '<tr><td>' + Analyze.STYLE_KO[k] + '</td>' + (g ? '<td class="n">' + g.n + '</td><td class="n">' + pct(g.winRate, 0) + '</td><td class="n">' + sm(g.exp, unitApp) + '</td><td class="n">' + sm(g.total, unitApp) + '</td><td class="n">' + money(g.fees, unitApp) + '</td>' : '<td class="n">0</td><td></td><td></td><td></td><td></td>') + '</tr>'; }).join('') + '</tbody></table></div>';
     h += '<div class="box">' + styleAdvice(S) + '</div>';
     // 방향
@@ -139,6 +155,7 @@
       '<li>방금 크게 움직인 봉을 따라가는 건 아닌가? 되돌림을 기다렸나?</li>' +
       '<li>오늘 이미 계좌 2%를 잃었거나 3번 연속 졌다면 오늘은 쉬기.</li></ul></div>';
     el.innerHTML = h;
+    labelTables(el);
     // 손익 곡선
     if (sumChart) { try { sumChart.remove(); } catch (e) {} sumChart = null; }
     if (LW && S.curve && S.curve.length) {
@@ -162,7 +179,7 @@
   function sizingBox() { return '<h2>지금 계좌로 시작 크기</h2><div class="box" id="sizeBox"><p class="mut">지금 변동성(1시간봉 ATR)을 받아 계산하는 중…</p></div>'; }
   async function fillSizing() {
     const box = $('sizeBox'); if (!box) return;
-    const apps = (P.app === 'all' ? ['nq', 'btc'] : [P.app]).filter((a) => D.info[a] && D.info[a].has);
+    const apps = [P.app].filter((a) => D.info[a] && D.info[a].has);
     if (!apps.length) { box.innerHTML = '<p class="mut">기록이 없어요.</p>'; return; }
     let h = '';
     for (const a of apps) {
@@ -188,13 +205,14 @@
     const el = $('v-list');
     if (!D.trades.length) { el.innerHTML = noData(); return; }
     let h = '<div class="row-ctl"><span class="mut sm">' + D.trades.length + '개 거래 · 누르면 차트로 자세히</span> <button class="btn" id="btnAll">차트까지 전부 분석</button></div>';
-    h += '<div class="tscroll"><table class="t"><thead><tr><th>점수</th><th>시작</th><th>시장</th><th>방향</th><th class="n">크기</th><th class="n">보유</th><th class="n">손익</th><th>찾은 것</th></tr></thead><tbody>';
+    h += '<div class="tscroll"><table class="t stack"><thead><tr><th>점수</th><th>시작</th><th>종목</th><th>방향</th><th class="n">크기</th><th class="n">보유</th><th class="n">손익</th><th>찾은 것</th></tr></thead><tbody>';
     for (const t of D.trades) {
       const r = resOf(t);
-      h += '<tr class="trow" data-k="' + esc(t.key) + '"><td><span class="g ' + r.grade + '">' + r.grade + '</span></td><td>' + dt(t.openedAt) + (t.acct === 'replay' ? ' <span class="tag">재생</span>' : '') + '</td><td>' + APPN[t.app] + '</td><td class="' + (t.side === 'long' ? 'pos' : 'neg') + '">' + (t.side === 'long' ? '롱' : '숏') + '</td><td class="n">' + unit(t) + '</td><td class="n">' + dur(t.holdMs) + '</td><td class="n">' + (t.open ? '<span class="tag">진행 중</span>' : sm(t.net, t.app)) + '</td><td>' + (r.lite.mistakes.map((m) => '<span class="tag bad">' + esc(m.t.replace(/\(.*\)/, '')) + '</span>').join('') || '<span class="tag ok">깨끗</span>') + (FULL.has(t.key) ? '' : ' <span class="mut sm">(차트 전)</span>') + '</td></tr>';
+      h += '<tr class="trow" data-k="' + esc(t.key) + '"><td><span class="g ' + r.grade + '">' + r.grade + '</span></td><td>' + dt(t.openedAt) + '</td><td>' + (t.acct === 'replay' ? '<span class="tag">과거 재생</span>' : (t.app === 'nq' ? t.inst : 'BTCUSDT')) + '</td><td class="' + (t.side === 'long' ? 'pos' : 'neg') + '">' + (t.side === 'long' ? '롱' : '숏') + '</td><td class="n">' + unit(t) + '</td><td class="n">' + dur(t.holdMs) + '</td><td class="n">' + (t.open ? '<span class="tag">진행 중</span>' : sm(t.net, t.app)) + '</td><td class="wide">' + (r.lite.mistakes.map((m) => '<span class="tag bad">' + esc(m.t.replace(/\(.*\)/, '')) + '</span>').join('') || '<span class="tag ok">깨끗</span>') + (FULL.has(t.key) ? '' : ' <span class="mut sm">(차트 전)</span>') + '</td></tr>';
     }
     h += '</tbody></table></div>';
     el.innerHTML = h;
+    labelTables(el);
     el.querySelectorAll('.trow').forEach((r) => (r.onclick = () => openTrade(r.dataset.k)));
     $('btnAll').onclick = analyzeAll;
   }
@@ -228,7 +246,7 @@
   async function openTrade(key) {
     const t = D.trades.find((x) => x.key === key);
     if (!t) return;
-    for (const v of ['sum', 'list', 'mkt', 'rules', 'set']) $('v-' + v).classList.add('hide');
+    for (const v of ['sum', 'list', 'cope', 'mkt', 'rules', 'set']) $('v-' + v).classList.add('hide');
     const el = $('v-detail'); el.classList.remove('hide'); window.scrollTo(0, 0);
     const L = LITE.get(key);
     el.innerHTML = '<button class="btn back" id="btnBack">← 거래 목록</button>' + head(t, L) + '<p class="mut">차트와 그때 시세를 받는 중…</p>';
@@ -264,13 +282,131 @@
     return h;
   }
 
+  // ---------- 변동성·보유법 (시장별) ----------
+  // 지금 변동성은 1시간봉 ATR(14)을 지난 약 200시간의 가운데 값과 견줘서 본다. 숫자는 공부용 계산이고 권유가 아니다.
+  const VOL = {}; // 시장별로 2분 동안 다시 받지 않음
+  async function volNow(app) {
+    const c = VOL[app];
+    if (c && Date.now() - c.at < 120e3) return c.v;
+    const b = await Feed.recent(app, '1h', 300);
+    if (!b || b.length < 60) throw new Error('시세가 모자라요');
+    const atr = Ind.atr(b, 14), A = atr[atr.length - 1];
+    const hist = atr.slice(-201, -1).filter(fin).sort((x, y) => x - y);
+    const med = hist[Math.floor(hist.length / 2)];
+    const cl = b.map((x) => x.close), last = cl[cl.length - 1];
+    const e20 = Ind.ema(cl, 20), e50 = Ind.ema(cl, 50);
+    const rng = (arr) => (Math.max(...arr.map((x) => x.high)) - Math.min(...arr.map((x) => x.low))) / arr[arr.length - 1].close * 100;
+    const r24 = rng(b.slice(-24));
+    const days = []; for (let i = b.length - 24; i - 24 >= 0; i -= 24) days.push(rng(b.slice(i - 24, i)));
+    days.sort((x, y) => x - y);
+    const r24med = days.length ? days[Math.floor(days.length / 2)] : null;
+    const last22 = b.slice(-22);
+    const v = { A, med, ratio: A / med, last, e20: e20[e20.length - 1], e50: e50[e50.length - 1], r24, r24med, hi22: Math.max(...last22.map((x) => x.high)), lo22: Math.min(...last22.map((x) => x.low)), t: b[b.length - 1].time, b };
+    VOL[app] = { at: Date.now(), v };
+    return v;
+  }
+  const lvOf = (x) => (x < 1.3 ? { c: 'l0', t: '보통' } : x < 2 ? { c: 'l1', t: '큼' } : { c: 'l2', t: '아주 큼' });
+  function renderCope() {
+    const a = P.app, nq = a === 'nq';
+    const el = $('v-cope');
+    let h = '<h2>' + MKT[a] + ' · 변동성이 클 때 대처법</h2><p class="lead">경제지표 발표나 큰 뉴스로 가격이 크게 흔들릴 때 쓰는 보수적인 순서예요. 맨 위 숫자는 지금 시세로 계산해요.</p>';
+    h += '<div class="box live" id="volBox"><p class="mut">지금 변동성을 계산하는 중…</p></div>';
+    h += '<h3>경제지표 발표 때: 전 · 순간 · 뒤</h3><div class="steps">' +
+      '<div class="step"><h4>발표 전<small>30분~1시간 전</small></h4><ul><li>새로 들어가지 않기</li><li>들고 있으면 손절 주문을 미리 걸어 두기</li><li>크기가 크면 미리 줄이기</li></ul></div>' +
+      '<div class="step"><h4>발표 순간<small>첫 1~15분</small></h4><ul><li>첫 봉을 따라가지 않기 (위아래로 다 흔드는 때가 많음)</li><li>가격이 몇 틱씩 건너뛰어 손절이 정한 가격보다 나쁘게 체결될 수 있음(슬리피지)</li><li>시장가 주문 피하기</li></ul></div>' +
+      '<div class="step"><h4>발표 뒤<small>15분 이후</small></h4><ul><li>첫 15분의 고점·저점이 정해질 때까지 기다리기</li><li>그 범위를 벗어난 뒤 되돌림에서, 평소보다 작게</li><li>방향이 안 나오면 그날은 쉬기</li></ul></div></div>';
+    if (nq) h += '<h3>나스닥을 크게 흔드는 지표 (한국 시간)</h3><div class="tscroll"><table class="t stack"><thead><tr><th>지표</th><th>언제</th><th>한국 시간 (겨울 / 서머타임)</th><th>메모</th></tr></thead><tbody>' +
+      '<tr><td><b>소비자물가(CPI)</b></td><td>매달 중순</td><td>밤 10:30 / 9:30</td><td class="wide">주가지수 선물은 물가 지표 서프라이즈에 특히 크게 반응(CME 분석)</td></tr>' +
+      '<tr><td><b>고용보고서(비농업 고용)</b></td><td>보통 매달 첫 금요일</td><td>밤 10:30 / 9:30</td><td class="wide">하루 중 가장 큰 움직임이 나오는 날 중 하나</td></tr>' +
+      '<tr><td><b>FOMC 금리 결정</b></td><td>1년 8번</td><td>새벽 4:00 / 3:00</td><td class="wide">30분 뒤 의장 기자회견에서 한 번 더 크게 흔들림</td></tr>' +
+      '<tr><td><b>PCE 물가·PPI·소매판매</b></td><td>매달</td><td>밤 10:30 / 9:30</td><td class="wide">CPI보다는 작지만 방향을 바꾸기도 함</td></tr>' +
+      '<tr><td><b>미국 정규장 시작</b></td><td>평일</td><td>밤 11:30 / 10:30</td><td class="wide">첫 30분은 거래가 몰려 흔들림이 큼</td></tr></tbody></table></div>';
+    else h += '<h3>비트코인만의 신호</h3><div class="box"><ul class="plain">' +
+      '<li><b>미국 지표도 함께 탐</b>: CPI·고용·FOMC 때 비트코인도 같이 크게 움직여요. 위의 순서를 똑같이 쓰세요 (CPI·고용 밤 10:30, FOMC 새벽 4:00, 서머타임 때 1시간 빠름).</li>' +
+      '<li><b>펀딩비가 한쪽으로 크게 쏠림</b>: 계속 플러스면 롱이, 계속 마이너스면 숏이 몰린 상태예요. 몰린 쪽이 한꺼번에 강제청산되며 반대로 튀기 쉬워요 (시장 장면 탭에서 확인).</li>' +
+      '<li><b>연쇄 강제청산</b>: 급등·급락하며 거래량이 평소의 3배 넘게 터지면 강제청산이 이어지는 중일 수 있어요. 첫 봉 추격 금지.</li>' +
+      '<li><b>주말·새벽</b>: 거래가 얇아 작은 주문에도 크게 움직여요. 이때는 크기를 줄이세요.</li></ul></div>';
+    h += '<h3>흔들림이 클 때 지킬 6가지</h3><ol class="how">' +
+      '<li><b>크기 줄이기</b>손절 거리는 ATR(평균 흔들림)에 맞춰 넓히고, 수량은 그만큼 줄여서 "손절에 걸리면 계좌의 1%만 잃는다"를 그대로 지켜요. 흔들림이 2배면 수량은 절반.</li>' +
+      '<li><b>' + (nq ? '증거금 여유 두기' : '레버리지 낮추기') + '</b>' + (nq ? '흔들림이 크면 증권사·거래소가 증거금을 올리기도 해요. 강제청산가가 손절보다 훨씬 멀리 있게 계좌에 여유를 남기세요.' : '계좌 대비 실제 크기를 ' + Analyze.R.levWarn.btc + '배 아래로. 레버리지가 클수록 강제청산가가 진입가에 붙어서, 보통 흔들림에도 청산될 수 있어요.') + '</li>' +
+      '<li><b>추격하지 않기</b>크게 움직인 봉을 따라 들어가지 말고, 되돌림에서 버티는지 본 뒤에 들어가요.</li>' +
+      '<li><b>더 긴 봉으로 보기</b>1·5분봉은 지표 때 잡음이 커요. 15분·1시간봉의 20·50EMA로 방향을 보세요.</li>' +
+      '<li><b>주문은 지정가로</b>시장가는 슬리피지가 커요. 손절은 미리 걸되, 정한 가격보다 나쁘게 체결될 수 있다고 생각하고 크기를 정해요.</li>' +
+      '<li><b>거래 수 줄이기</b>하루 계좌 ' + Analyze.R.dayLossPct + '%를 잃었거나 ' + Analyze.R.coolStreak + '번 연속 졌으면 그날은 끝.</li></ol>';
+    h += '<h2>' + MKT[a] + ' · 포지션 유지 방법</h2><p class="lead">들어간 뒤에 "언제까지 들고, 언제 나오나"를 미리 정해 두는 방법이에요.</p>';
+    h += '<div class="box live" id="holdBox"><p class="mut">들고 있는 포지션을 보는 중…</p></div>';
+    h += '<ol class="how">' +
+      '<li><b>들어가기 전에 3가지 정하기</b>① 손절 가격 ② 첫 목표(손절 거리의 1배 = 1R, 2배 = 2R) ③ "이 거래가 틀렸다"고 볼 조건(예: 1시간봉 종가가 20EMA 반대편).</li>' +
+      '<li><b>손절은 바로 걸고, 불리한 쪽으로는 안 옮기기</b>앱의 TP/SL로 걸어 두세요. 손절은 이익 쪽으로만 옮겨요. 더 버티려고 멀리 옮기는 게 가장 비싼 습관이에요.</li>' +
+      '<li><b>1R 이익이 나면 위험 줄이기</b>절반을 익절하거나, 손절을 본전 근처로. 단, 흔들림이 클 땐 본전 손절이 바로 걸리기 쉬워서 ATR 1배쯤 여유를 둬요.</li>' +
+      '<li><b>추세가 살아 있는 동안 들고 가기</b>롱이면 1시간봉 종가가 20EMA 위에서 저점이 높아지는 동안, 숏이면 반대. 들어간 이유가 깨지면 손익과 상관없이 정리.</li>' +
+      '<li><b>따라가는 손절(샹들리에 방식)</b>롱: 들어간 뒤 최고가 − ATR 3배. 숏: 들어간 뒤 최저가 + ATR 3배. 손절은 이 값이 유리해질 때만 따라 옮겨요. 이익이 커질수록 손절이 따라와 이익을 지켜요. 위 상자에 지금 값이 있어요.</li>' +
+      '<li><b>더 사는 건 이익 중에만</b>불타기는 ATR 0.5배씩 유리할 때 1단위, 그때마다 전체 손절을 올려요. 손실 중 물타기는 하지 않기.</li>' +
+      '<li><b>시간 손절</b>예상한 시간 안에 안 움직이면 정리해요(예: 단타는 그날 안, 스윙은 3~5일). 돈이 묶여 있는 것도 위험이에요.</li>' +
+      (nq ? '<li><b>나스닥: 쉬는 시간·주말·월물 넘기기</b>CME는 매일 1시간(한국 아침 7~8시, 서머타임 6~7시) 쉬고 주말에 닫혀요. 넘겨서 들고 가면 다음 열릴 때 건너뛴 가격(갭)으로 시작할 수 있으니 크기를 줄이거나 손절 여유를 두세요. 만기 주 월요일엔 다음 월물로 넘어가요(나스닥 앱 위쪽 월물 표시).</li>'
+        : '<li><b>비트코인: 펀딩비와 주말</b>무기한 선물은 정해진 시각마다 펀딩비를 주고받아요(코인 앱 위쪽 남은 시간). 롱이 많을 때 롱을 오래 들면 계속 비용이 나가요. 주말·새벽은 얇아서 갑자기 튈 수 있으니 크기를 줄여요.</li>') +
+      '<li><b>강제청산가는 손절보다 늘 멀리</b>손절이 먼저 걸려야 해요. 들고 있는 동안 손실이 커지면 추가 증거금을 넣기보다 줄이는 쪽이 보수적이에요.</li></ol>';
+    h += '<div class="box"><b>참고한 곳</b><ul class="src sm">' +
+      '<li>CME — 경제지표가 시장에 주는 영향 — <a href="https://www.cmegroup.com/insights/economic-research/2025/how-fx-equities-trade-economic-data-sets.html" target="_blank" rel="noopener">cmegroup.com</a></li>' +
+      '<li>CME — 경제 일정과 선물 — <a href="https://www.cmegroup.com/education/courses/master-the-trade-futures/expanding-your-futures-knowledge/master-the-trade-economic-events" target="_blank" rel="noopener">cmegroup.com</a></li>' +
+      '<li>StoneX — 경제 일정과 변동성 관리 — <a href="https://futures.stonex.com/blog/managing-market-volatility-futures-economic-calendar" target="_blank" rel="noopener">futures.stonex.com</a></li>' +
+      '<li>Topstep — 지표 발표 때 슬리피지 — <a href="https://help.topstep.com/en/articles/8284211" target="_blank" rel="noopener">help.topstep.com</a></li>' +
+      '<li>Chuck LeBeau — 샹들리에 따라가는 손절(ATR 3배) — <a href="https://community.tradestation.com/discussions/data/20050225165005lebeau.pdf" target="_blank" rel="noopener">tradestation.com</a></li></ul>' +
+      '<p class="mut sm">"발표 뒤 15분 기다리기"·"1R에서 절반 익절" 같은 숫자는 정해진 표준이 아니라 이 앱이 고른 보수적인 습관이에요. 공부용이고 매수·매도 권유가 아니에요.</p></div>';
+    el.innerHTML = h;
+    labelTables(el);
+    fillVol(a);
+  }
+  async function fillVol(a) {
+    const vb = $('volBox'), hb = $('holdBox');
+    let v;
+    try { v = await volNow(a); } catch (e) { if (vb) vb.innerHTML = '<p class="neg">시세를 받지 못했어요: ' + esc(e.message) + '</p>'; if (hb) hb.innerHTML = holdHtml(a, null); return; }
+    if (P.app !== a || !vb || !vb.isConnected) return;
+    const L = lvOf(v.ratio), nq = a === 'nq';
+    const eq = D.info[a] && D.info[a].has ? D.info[a].cash : null;
+    const stopNow = 2 * v.A, stopMed = 2 * v.med;
+    let size = '';
+    if (fin(eq) && eq > 0) {
+      if (nq) { const n1 = Math.floor(eq * 0.01 / (stopNow * 2)), n0 = Math.floor(eq * 0.01 / (stopMed * 2)); size = '<p>계좌 ' + money(eq, 'nq') + ' · 1% 규칙(손절 = ATR 2배)으로 MNQ: 평소 <b>' + n0 + '계약</b> → 지금 <b class="' + (n1 < n0 ? 'wrn' : '') + '">' + n1 + '계약</b>' + (n1 < 1 ? ' <span class="wrn">(1계약도 1%를 넘어요 — 쉬거나 손절을 더 가까운 구조로)</span>' : '') + '</p>'; }
+      else { const q1 = eq * 0.01 / stopNow, q0 = eq * 0.01 / stopMed; size = '<p>계좌 ' + money(eq, 'btc') + ' · 1% 규칙(손절 = ATR 2배)으로 평소 <b>' + q0.toFixed(4) + ' BTC</b> → 지금 <b class="' + (q1 < q0 ? 'wrn' : '') + '">' + q1.toFixed(4) + ' BTC</b></p>'; }
+    }
+    const trend = v.last > v.e20 && v.e20 > v.e50 ? '<span class="pos">오름 추세</span> <small class="mut">가격 > 20EMA > 50EMA</small>' : v.last < v.e20 && v.e20 < v.e50 ? '<span class="neg">내림 추세</span> <small class="mut">가격 < 20EMA < 50EMA</small>' : '<span class="mut">방향 섞임</span> <small class="mut">20·50EMA 사이</small>';
+    vb.innerHTML = '<p><b>지금 변동성</b> <span class="level ' + L.c + '">' + L.t + '</span> <span class="mut sm">1시간봉 · ' + dt(v.t) + ' 봉까지</span></p>' +
+      '<div class="kv"><div><span>지금 흔들림(ATR 14)</span><b>' + px(v.A) + (nq ? 'pt' : '') + '</b></div><div><span>평소(지난 약 200시간 가운데 값)</span><b>' + px(v.med) + (nq ? 'pt' : '') + '</b></div><div><span>평소 대비</span><b class="' + (v.ratio >= 1.3 ? 'wrn' : '') + '">' + v.ratio.toFixed(2) + '배</b></div>' +
+      '<div><span>최근 24시간 폭</span><b>' + pct(v.r24, 2) + '</b>' + (fin(v.r24med) ? ' <small class="mut">평소 ' + pct(v.r24med, 2) + '</small>' : '') + '</div><div><span>1시간봉 추세</span><b>' + trend + '</b></div><div><span>손절 거리(ATR 2배)</span><b>' + px(stopNow) + (nq ? 'pt</b> <small class="mut">MNQ 1계약 $' + (stopNow * 2).toFixed(0) + '</small>' : ' USDT</b>') + '</div></div>' +
+      size + '<p class="mut sm">평소 대비 1.3배 아래 = 보통, 1.3~2배 = 큼, 2배 넘음 = 아주 큼(이 앱의 기준). 크면 아래 순서대로 크기부터 줄이세요.</p>';
+    if (hb && hb.isConnected) hb.innerHTML = holdHtml(a, v);
+  }
+  function holdHtml(a, v) {
+    const open = D.trades.filter((t) => t.open && t.app === a);
+    if (!open.length) return '<p><b>지금 들고 있는 포지션이 없어요.</b> ' + (v ? '참고로 지금 시세의 샹들리에 값은 롱 <b>' + px(v.hi22 - 3 * v.A) + '</b> · 숏 <b>' + px(v.lo22 + 3 * v.A) + '</b>이에요(1시간봉 최근 22봉 최고·최저 ± ATR 3배). 들어간 뒤에는 들어간 뒤의 최고·최저가로 다시 계산해요.' : '') + '</p>';
+    return '<p><b>지금 들고 있는 포지션</b></p>' + open.map((t) => {
+      const L = t.side === 'long';
+      let s = '<div class="chk"><span class="ic">' + (L ? '🟢' : '🔴') + '</span><div><b>' + (L ? '롱' : '숏') + ' ' + unit(t) + ' · 평균 진입 ' + px(t.openAvg) + (t.acct === 'replay' ? ' <span class="tag">과거 재생</span>' : '') + '</b>';
+      if (v) {
+        // 샹들리에: 들어간 뒤(1시간봉) 가장 좋았던 가격에서 ATR 3배
+        const since = v.b.filter((x) => x.time + 3600e3 > t.openedAt);
+        const best = since.length ? (L ? Math.max(...since.map((x) => x.high)) : Math.min(...since.map((x) => x.low))) : v.last;
+        const ch = L ? best - 3 * v.A : best + 3 * v.A;
+        const hit = L ? v.last <= ch : v.last >= ch;
+        const up = (L ? v.last - t.openAvg : t.openAvg - v.last);
+        const R1 = fin(t.sl) && t.sl > 0 ? Math.abs(t.openAvg - t.sl) : null;
+        const brk = L ? v.last < v.e20 : v.last > v.e20;
+        s += '<span class="mut">지금 ' + px(v.last) + ' · 진입 대비 ' + (up >= 0 ? '<span class="pos">+' : '<span class="neg">') + px(up) + (a === 'nq' ? 'pt' : '') + '</span>' +
+          ' · 따라가는 손절(샹들리에) <b class="acc">' + px(ch) + '</b>' + (hit ? ' <span class="wrn">(가격이 이미 넘어섬 — 이 방식으로는 정리 신호)</span>' : (L ? ch > t.openAvg : ch < t.openAvg) ? ' <span class="pos">(본전보다 유리 — 이익을 지키는 손절)</span>' : '') +
+          (fin(t.sl) && t.sl > 0 ? ' · 내 손절 ' + px(t.sl) + (R1 ? ' (지금 ' + (up / R1).toFixed(2) + 'R)' : '') : ' · <span class="wrn">손절이 안 걸려 있어요</span>') +
+          ' · 1시간봉 20EMA ' + px(v.e20) + (brk ? ' <span class="wrn">— 가격이 20EMA 반대편: 들어간 이유가 아직 맞는지 확인</span>' : ' <span class="pos">— 추세 쪽</span>') + '</span>';
+      }
+      return s + '</div></div>';
+    }).join('');
+  }
+
   // ---------- 시장 장면 ----------
   let mChart = null;
-  $('mApp').onchange = () => { P.mApp = $('mApp').value; saveP(); };
   $('mRange').onchange = () => { P.mRange = $('mRange').value; saveP(); };
   $('mGo').onclick = loadMarket;
   async function loadMarket() {
-    const app = $('mApp').value, [tf, n] = $('mRange').value.split(':');
+    const app = P.app, [tf, n] = $('mRange').value.split(':');
     $('mOut').innerHTML = '<p class="mut">시세를 받는 중…</p>';
     try {
       const bars = await Feed.recent(app, tf, +n);
@@ -281,7 +417,7 @@
       const st = Analyze.eventStats(evs);
       if (mChart) { try { mChart.remove(); } catch (e) {} }
       mChart = makeChart($('mChart'), bars, ind, evs.filter((e) => e.type !== 'volUp' && e.type !== 'volDown').map((e) => ({ t: e.t, px: e.px, kind: e.type, txt: Analyze.EV_SHORT[e.type] })), [], Feed.TF_MS[tf]);
-      let h = LEGEND + '<h2>이 기간 장면 통계 (' + evs.length + '번)</h2><div class="tscroll"><table class="t"><thead><tr><th>장면</th><th class="n">횟수</th><th class="n">12봉 뒤 가격 변화</th><th class="n">12봉 뒤 올라 있던 비율</th><th class="n">출발점까지 되돌림</th><th class="n">추격했다면</th><th class="n">되돌림 기다렸다면</th><th>이 기간엔</th></tr></thead><tbody>';
+      let h = LEGEND + '<h2>이 기간 장면 통계 (' + evs.length + '번)</h2><div class="tscroll"><table class="t stack"><thead><tr><th>장면</th><th class="n">횟수</th><th class="n">12봉 뒤 가격 변화</th><th class="n">12봉 뒤 올라 있던 비율</th><th class="n">출발점까지 되돌림</th><th class="n">추격했다면</th><th class="n">되돌림 기다렸다면</th><th>이 기간엔</th></tr></thead><tbody>';
       for (const k of ['sqUp', 'sqDown', 'brkUp', 'brkDown', 'volUp', 'volDown']) {
         const s = st[k]; if (!s) continue;
         h += '<tr><td>' + Analyze.EV_KO[k] + '</td><td class="n">' + s.n + '</td><td class="n">' + pctS(s.avgAfter) + '</td><td class="n">' + pct(s.upPct, 0) + '</td><td class="n">' + pct(s.retestPct, 0) + '</td><td class="n">' + pctS(s.chase) + '</td><td class="n">' + pctS(s.wait) + '</td><td>' + verdict(s) + '</td></tr>';
@@ -290,6 +426,7 @@
       if (app === 'btc' && funding && funding.length) { const f = funding[funding.length - 1]; const neg = funding.slice(-9).filter((x) => x.rate < 0).length; h += '<div class="box">최근 펀딩비 ' + (f.rate * 100).toFixed(4) + '% · 최근 9번 중 마이너스 ' + neg + '번. ' + (neg >= 6 ? '<b class="wrn">숏이 몰려 있는 편 — 가격이 버티면 숏스퀴즈가 나기 쉬운 상태.</b>' : '숏이 크게 몰린 상태는 아니에요.') + '</div>'; }
       h += playbook();
       $('mOut').innerHTML = h;
+      labelTables($('mOut'));
     } catch (e) { $('mOut').innerHTML = '<div class="box neg">시세를 받지 못했어요: ' + esc(e.message) + '</div>'; }
   }
   function verdict(s) {
@@ -340,6 +477,7 @@
   window.addEventListener('focus', () => refresh());
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  setApp(P.app);
   refresh();
   show(P.tab === 'detail' ? 'list' : P.tab);
 })();
