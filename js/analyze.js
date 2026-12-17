@@ -189,9 +189,9 @@ const Analyze = (() => {
       const riskUsd = tr.maxQty * stopDist * tr.mult;
       const riskPct = riskUsd / tr.eq0 * 100;
       let rec = tr.eq0 * R.riskPct / 100 / (stopDist * tr.mult);
-      rec = tr.app === 'nq' ? Math.floor(rec) : Math.floor(rec * 1e4) / 1e4;
+      rec = tr.app === 'nq' ? Math.floor(rec) : (() => { const st = STEP[tr.coin] || 1e-4; return +(Math.floor(rec / st + 1e-9) * st).toFixed(4); })();
       out.size = { riskPct, rec, stopDist, assumed: !(tr.slEver && fin(tr.sl)) };
-      checks.push({ k: 'size', ok: riskPct <= R.riskMax, t: '시작 크기', d: '손절 거리 ' + fmt(stopDist) + (out.size.assumed ? '(ATR 2배로 가정)' : '') + ' 기준, 이 크기는 계좌의 ' + riskPct.toFixed(1) + '%를 걸었어요. ' + (rec > 0 ? '1% 규칙이면 ' + (tr.app === 'nq' ? rec + '계약' : rec + ' BTC') + '(실제 ' + tr.maxQty + ').' : '1% 규칙으로는 ' + (tr.app === 'nq' ? tr.inst + ' 1계약' : '최소 수량') + '도 커요(1개만 해도 계좌의 ' + (riskPct / tr.maxQty).toFixed(1) + '%). 손절을 가까운 구조로 줄이거나 더 작은 상품(MNQ)·더 큰 계좌로.') });
+      checks.push({ k: 'size', ok: riskPct <= R.riskMax, t: '시작 크기', d: '손절 거리 ' + fmt(stopDist) + (out.size.assumed ? '(ATR 2배로 가정)' : '') + ' 기준, 이 크기는 계좌의 ' + riskPct.toFixed(1) + '%를 걸었어요. ' + (rec > 0 ? '1% 규칙이면 ' + (tr.app === 'nq' ? rec + '계약' : rec + ' ' + (tr.coin || 'BTC')) + '(실제 ' + tr.maxQty + ').' : '1% 규칙으로는 ' + (tr.app === 'nq' ? tr.inst + ' 1계약' : '최소 수량') + '도 커요(1개만 해도 계좌의 ' + (riskPct / tr.maxQty).toFixed(1) + '%). 손절을 가까운 구조로 줄이거나 더 작은 상품(MNQ)·더 큰 계좌로.') });
       if (riskPct > R.riskMax && !L.mistakes.some((x) => x.k === 'lev')) L.mistakes.push({ k: 'size', w: riskPct > 5 ? 25 : 15, t: '한 번에 건 돈이 큼(계좌의 ' + riskPct.toFixed(1) + '%)', d: '손절 기준 위험이 계좌의 2%를 넘었어요.' });
     }
     // 7) 추가 진입 후보(결과를 알고 본 것): 유리하게 ATR 0.5배씩 갈 때(터틀), 이익 중 20EMA 눌림
@@ -348,6 +348,8 @@ const Analyze = (() => {
     return out;
   }
 
+  // 코인 최소 수량(OKX 공개 계약 정보, 코인 선물 모의투자와 같은 값)
+  const STEP = { BTC: 1e-4, ETH: 1e-3, SOL: 0.01, XRP: 1 };
   const fmt = (x) => (fin(x) ? (Math.abs(x) >= 1000 ? x.toLocaleString('en-US', { maximumFractionDigits: 2 }) : x.toFixed(2)) : '-');
   const time = (t) => { const d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   return { R, markRevenge, lite, liteGrade, full, events, eventStats, summary, sizing, styleOf, STYLE_KO, EV_KO, EV_SHORT, grade };

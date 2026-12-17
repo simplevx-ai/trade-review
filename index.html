@@ -11,7 +11,7 @@
 <link rel="apple-touch-icon" href="icons/icon-192.png">
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
-<link rel="stylesheet" href="css/app.css">
+<link rel="stylesheet" href="css/app.css?v=0.3.0">
 </head>
 <body>
 <div class="stick">
@@ -19,10 +19,11 @@
   <div class="brand"><img src="icons/icon-192.png" alt=""><span>매매 복기</span><em>공부용</em></div>
   <div class="mktsw" id="mktSw" role="tablist" aria-label="시장 고르기">
     <button data-a="nq" role="tab"><b>나스닥 선물</b><small>NQ · MNQ</small></button>
-    <button data-a="btc" role="tab"><b>비트코인 선물</b><small>BTCUSDT</small></button>
+    <button data-a="btc" role="tab"><b>코인 선물</b><small>BTC·ETH·SOL·XRP</small></button>
   </div>
   <select id="fAcct" aria-label="계좌"><option value="live">실시간 계좌</option><option value="replay">과거 재생 계좌</option><option value="all">두 계좌 함께</option></select>
 </header>
+<div class="coinsw hide" id="coinSw" role="tablist" aria-label="코인 종목 고르기"></div>
 <nav class="tabs" id="tabs">
   <button data-t="sum" class="on">요약</button><button data-t="list">거래</button><button data-t="cope">변동성·보유법</button><button data-t="mkt">시장 장면</button><button data-t="rules">규칙</button><button data-t="set">설정</button>
 </nav>
@@ -47,13 +48,14 @@
 <p class="foot">연습(모의) 기록을 되짚는 공부용 앱입니다. 실제 매수·매도 권유가 아니고, 표시는 지난 데이터를 결과를 알고 본 것입니다.</p>
 <div class="toasts" id="toasts"></div>
 <script src="https://cdn.jsdelivr.net/npm/lightweight-charts@5.4.0/dist/lightweight-charts.standalone.production.js"></script>
-<script src="js/data.js"></script>
-<script src="js/months.js"></script>
-<script src="js/ind.js"></script>
-<script src="js/feed.js"></script>
-<script src="js/analyze.js"></script>
-<script src="updater.js"></script>
-<script>const APP_VERSION = '0.2.1';</script>
-<script src="js/app.js"></script>
+<script src="js/data.js?v=0.3.0"></script>
+<script src="js/months.js?v=0.3.0"></script>
+<script src="js/ind.js?v=0.3.0"></script>
+<script src="js/feed.js?v=0.3.0"></script>
+<script src="js/analyze.js?v=0.3.0"></script>
+<script src="updater.js?v=0.3.0"></script>
+<!-- 화면 파일 주소의 ?v= 는 APP_VERSION·sw.js CACHE와 같이 올린다(브라우저가 옛 파일과 새 파일을 섞어 쓰지 않게) -->
+<script>const APP_VERSION = '0.3.0';</script>
+<script src="js/app.js?v=0.3.0"></script>
 </body>
 </html>

@@ -133,3 +133,13 @@ ol.how > li > b:first-child { display: block; margin-bottom: 2px; font-size: 15.
   .toasts { left: 12px; right: 12px; } .toast { max-width: none; }
 }
 @media (max-width: 380px) { .cards, .kv { grid-template-columns: 1fr; } }
+
+/* v0.3.0 코인 종목 버튼(전체·BTC·ETH·SOL·XRP) */
+.coinsw { display: flex; align-items: center; gap: 6px; padding: 6px 12px 2px; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+.coinsw.hide { display: none; }
+.coinsw > span { flex: none; margin-right: 2px; }
+.coinsw button { flex: none; min-height: 36px; min-width: 0; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--p2); color: var(--tx2); font: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.coinsw button small { font-weight: 400; color: var(--tx3); margin-left: 2px; }
+.coinsw button.on { background: var(--accbg); color: var(--tx); border-color: var(--acc); }
+.coinsw button.on small { color: var(--acc); }
+@media (max-width: 400px) { .coinsw { gap: 5px; padding: 6px 8px 2px; } .coinsw > span { display: none; } .coinsw button { padding: 4px 9px; font-size: 13px; } }

@@ -8,6 +8,15 @@
   const PK = 'tradereview-pref-v1';
   const P = Object.assign({ app: 'nq', acct: 'live', tab: 'sum', mApp: 'nq', mRange: '15m:672' }, (() => { try { return JSON.parse(localStorage.getItem(PK) || '{}'); } catch (e) { return {}; } })());
   if (P.app !== 'nq' && P.app !== 'btc') P.app = 'nq'; // v0.2.0: '두 앱 모두' 없앰 — 시장별로 따로 봄
+  // v0.3.0: 코인은 종목별로도 나눠 봄(전체·BTC·ETH·SOL·XRP)
+  const COINS = ['BTC', 'ETH', 'SOL', 'XRP'];
+  const COINN = { BTC: '비트코인', ETH: '이더리움', SOL: '솔라나', XRP: '리플' };
+  const QD = { BTC: 4, ETH: 3, SOL: 2, XRP: 0 }; // 수량 소수 자리(OKX 최소 수량 0.0001·0.001·0.01·1)
+  if (P.coin !== 'all' && !COINS.includes(P.coin)) P.coin = 'all';
+  const mc = () => (P.coin === 'all' ? 'BTC' : P.coin); // 시세가 하나만 필요한 화면(변동성·시장 장면)에서 쓰는 코인
+  const fk = (a) => (a === 'nq' ? 'nq' : 'btc:' + mc()); // 시세 받을 시장 이름
+  const mktName = (a) => (a === 'nq' ? '나스닥 선물' : P.coin === 'all' ? '코인 선물' : COINN[P.coin] + ' 선물');
+  const cname = (t) => (t.app === 'nq' ? APPN.nq : COINN[t.coin] || '코인');
   const saveP = () => { try { localStorage.setItem(PK, JSON.stringify(P)); } catch (e) {} };
 
   // ---------- 숫자 꾸미기 ----------
@@ -18,7 +27,7 @@
   const dt = (t) => { if (!t) return '-'; const d = new Date(t); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); };
   const dur = (ms) => { if (!fin(ms)) return '-'; const m = Math.round(ms / 60e3); if (m < 60) return m + '분'; const h = m / 60; if (h < 48) return h.toFixed(h < 10 ? 1 : 0) + '시간'; return (h / 24).toFixed(1) + '일'; };
   const APPN = { nq: '나스닥', btc: '코인' };
-  const MKT = { nq: '나스닥 선물', btc: '비트코인 선물' };
+  const MKT = { nq: '나스닥 선물', btc: '코인 선물' };
   // 나스닥 월물: 들어간 때의 주력 월물(만기 주 월요일에 다음 월물로 넘어감, 나스닥 앱과 같은 계산)
   const monOf = (t) => (window.Months ? Months.at(t).front : null);
   function monTag(t) {
@@ -29,7 +38,7 @@
     if (c2 && c2.code !== c.code) s += '<span class="tag wrn" title="보유 중에 ' + c.rollDay + ' 롤오버가 지나갔어요. 실제 시장이면 ' + c2.code + '로 넘겨야 해요">롤오버 넘김 → ' + c2.code + '</span>';
     return s;
   }
-  const unit = (t) => (t.app === 'nq' ? t.inst + ' ' + t.maxQty + '계약' : (+t.maxQty).toFixed(4) + ' BTC');
+  const unit = (t) => (t.app === 'nq' ? t.inst + ' ' + t.maxQty + '계약' : (+t.maxQty).toFixed(QD[t.coin] != null ? QD[t.coin] : 4) + ' ' + (t.coin || 'BTC'));
   function toast(title, msg, kind) {
     const el = document.createElement('div');
     el.className = 'toast ' + (kind || '');
@@ -50,7 +59,8 @@
   let D = { trades: [], info: {} }, LITE = new Map();
   const FULL = new Map();
   function refresh() {
-    D = Data.load({ app: P.app, acct: P.acct });
+    D = Data.load({ app: P.app, acct: P.acct, coin: P.app === 'btc' ? P.coin : null });
+    drawCoins();
     Analyze.markRevenge(D.trades);
     LITE = new Map(D.trades.map((t) => [t.key, Analyze.liteGrade(t)]));
     render();
@@ -71,9 +81,24 @@
     P.app = a; saveP();
     document.body.classList.toggle('a-btc', a === 'btc'); document.body.classList.toggle('a-nq', a === 'nq');
     document.querySelectorAll('#mktSw button').forEach((b) => { const on = b.dataset.a === a; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
-    $('mName').textContent = a === 'nq' ? '나스닥100 선물 (XYZ100 시세)' : '비트코인 선물 (OKX BTC-USDT)';
+    $('coinSw').classList.toggle('hide', a !== 'btc');
+    setMName();
     $('mOut').innerHTML = ''; if (mChart) { try { mChart.remove(); } catch (e) {} mChart = null; } $('mChart').innerHTML = '';
   }
+  function setMName() { $('mName').textContent = P.app === 'nq' ? '나스닥100 선물 (XYZ100 시세)' : COINN[mc()] + ' 선물 (OKX ' + mc() + '-USDT)' + (P.coin === 'all' ? ' · 코인을 고르면 그 시세' : ''); }
+  // 코인 종목 버튼: 전체 · BTC · ETH · SOL · XRP (괄호 = 거래 수)
+  function drawCoins() {
+    const el = $('coinSw'); if (!el) return;
+    const n = (D.info.btc && D.info.btc.coins) || {};
+    const tot = COINS.reduce((s, c) => s + (n[c] || 0), 0);
+    el.innerHTML = '<span class="mut sm">코인</span>' + ['all'].concat(COINS).map((c) => '<button data-c="' + c + '" role="tab" aria-selected="' + (P.coin === c) + '" class="' + (P.coin === c ? 'on' : '') + '">' + (c === 'all' ? '전체' : c) + ' <small>' + (c === 'all' ? tot : n[c] || 0) + '</small></button>').join('');
+  }
+  $('coinSw').onclick = (e) => {
+    const b = e.target.closest('button'); if (!b || b.dataset.c === P.coin) return;
+    P.coin = b.dataset.c; saveP(); setMName();
+    $('mOut').innerHTML = ''; if (mChart) { try { mChart.remove(); } catch (e2) {} mChart = null; } $('mChart').innerHTML = '';
+    refresh();
+  };
   $('mktSw').onclick = (e) => { const b = e.target.closest('button'); if (b && b.dataset.a !== P.app) { setApp(b.dataset.a); FULL.clear(); refresh(); } };
   $('fAcct').onchange = () => { P.acct = $('fAcct').value; saveP(); refresh(); };
   function render() {
@@ -131,8 +156,8 @@
     if (!hasAny) { el.innerHTML = noData(); return; }
     const S = Analyze.summary(T, resOf);
     const unitApp = P.app;
-    let h = '<h2>' + MKT[P.app] + ' 한눈에</h2>';
-    h += '<p class="mut sm">' + (D.info[P.app] && D.info[P.app].has ? D.info[P.app].from + ' 기록' : '기록 없음') + ' · 금액 단위 ' + (P.app === 'nq' ? '달러($)' : 'USDT') + ' · 다른 시장은 위의 시장 버튼으로 바꿔 보세요</p>';
+    let h = '<h2>' + mktName(P.app) + ' 한눈에</h2>';
+    h += '<p class="mut sm">' + (D.info[P.app] && D.info[P.app].has ? D.info[P.app].from + ' 기록' : '기록 없음') + ' · 금액 단위 ' + (P.app === 'nq' ? '달러($)' : 'USDT') + ' · 다른 시장은 위의 시장 버튼으로 바꿔 보세요' + (P.app === 'btc' ? ' · 코인은 종목 버튼으로 나눠 봐요' : '') + '</p>';
     if (!S.n) { h += '<div class="box">아직 끝난 거래가 없어요. ' + (S.open ? '진행 중인 포지션 ' + S.open + '개는 거래 탭에서 볼 수 있어요.' : '') + '</div>'; el.innerHTML = h + sizingBox(); fillSizing(); return; }
     h += '<div class="cards">' + [
       ['끝난 거래', S.n + '번' + (S.open ? ' (+진행 ' + S.open + ')' : '')], ['승률', pct(S.winRate, 0)], ['기대값(1번 평균)', sm(S.exp, unitApp)],
@@ -206,13 +231,15 @@
     let h = '';
     for (const a of apps) {
       try {
-        const bars = await Feed.recent(a, '1h', 60);
+        const bars = await Feed.recent(fk(a), '1h', 60);
         const atr = Ind.atr(bars, 14), A = atr[atr.length - 1], price = bars[bars.length - 1].close;
         const eq = D.info[a].cash;
         const z = Analyze.sizing(a, eq, A, a === 'nq' ? 20 : 1, price, null);
         if (!z) continue;
+        const c = mc();
+        if (a !== 'nq') { const st = Math.pow(10, -QD[c]); z.btc = +(Math.floor(z.btc / st + 1e-9) * st).toFixed(QD[c]); z.notionalX = z.btc * price / eq; }
         if (a === 'nq') h += '<p><b>나스닥</b> 계좌 ' + money(eq, 'nq') + ' → 한 번에 잃어도 되는 돈 1% = <b>' + money(z.risk, 'nq') + '</b>. 손절 거리 ATR 2배(1시간봉) = ' + z.stop.toFixed(1) + '포인트 → ' + (z.mnq > 0 ? '<b>MNQ ' + z.mnq + '계약</b>' : '<b class="wrn">MNQ 1계약도 1%를 넘어요</b>(1계약 손절 손실 = 계좌의 ' + pct(z.stop * 2 / eq * 100, 2) + '). 손절을 더 가까운 구조로 잡거나(짧은 봉) 쉬기') + (z.nq ? ' 또는 NQ ' + z.nq + '계약' : ' (NQ는 1계약도 너무 큼)') + '. 2%까지 늘려도 MNQ ' + z.mnqMax + '계약.' + (z.mnq > 0 ? ' 이때 쓰는 증거금은 계좌의 ' + pct(z.mnq * 4054 / eq * 100) + '.' : '') + '</p>';
-        else h += '<p><b>비트코인</b> 계좌 ' + money(eq, 'btc') + ' → 1% = <b>' + money(z.risk, 'btc') + '</b>. 손절 거리 ATR 2배(1시간봉) = ' + z.stop.toFixed(0) + ' USDT → <b>' + z.btc + ' BTC</b> (계좌의 ' + z.notionalX.toFixed(1) + '배 크기). 레버리지 10배면 증거금은 계좌의 ' + pct(z.btc * price / 10 / eq * 100) + '.</p>';
+        else h += '<p><b>' + COINN[c] + '</b> 계좌 ' + money(eq, 'btc') + ' → 1% = <b>' + money(z.risk, 'btc') + '</b>. 손절 거리 ATR 2배(1시간봉) = ' + px(z.stop) + ' USDT → <b>' + z.btc + ' ' + c + '</b> (계좌의 ' + z.notionalX.toFixed(1) + '배 크기). 레버리지 10배면 증거금은 계좌의 ' + pct(z.btc * price / 10 / eq * 100) + '.</p>';
       } catch (e) { h += '<p class="mut">' + APPN[a] + ' 시세를 받지 못했어요: ' + esc(e.message) + '</p>'; }
     }
     h += '<p class="mut sm">"보유 증거금의 몇 %로 시작"은 정해진 표준이 없어요. 대신 손절에 걸렸을 때 잃는 돈을 계좌의 1%로 맞추는 게 여러 출처(CME 교육·터틀 규칙)가 권하는 보수적인 방법이에요. 스윙처럼 더 긴 봉으로 손절을 넓히면 수량은 그만큼 줄여요.</p>';
@@ -230,7 +257,7 @@
     h += '<div class="tscroll"><table class="t stack"><thead><tr><th>점수</th><th>시작</th><th>종목</th><th>방향</th><th class="n">크기</th><th class="n">보유</th><th class="n">손익</th><th>찾은 것</th></tr></thead><tbody>';
     for (const t of D.trades) {
       const r = resOf(t);
-      h += '<tr class="trow" data-k="' + esc(t.key) + '"><td><span class="g ' + r.grade + '">' + r.grade + '</span></td><td>' + dt(t.openedAt) + '</td><td>' + (t.acct === 'replay' ? '<span class="tag">과거 재생</span>' : (t.app === 'nq' ? t.inst + ' ' + monTag(t) : 'BTCUSDT')) + '</td><td class="' + (t.side === 'long' ? 'pos' : 'neg') + '">' + (t.side === 'long' ? '롱' : '숏') + '</td><td class="n">' + unit(t) + '</td><td class="n">' + dur(t.holdMs) + '</td><td class="n">' + (t.open ? '<span class="tag">진행 중</span>' : sm(t.net, t.app)) + '</td><td class="wide">' + (r.lite.mistakes.map((m) => '<span class="tag bad">' + esc(m.t.replace(/\(.*\)/, '')) + '</span>').join('') || '<span class="tag ok">깨끗</span>') + (FULL.has(t.key) ? '' : ' <span class="mut sm">(차트 전)</span>') + '</td></tr>';
+      h += '<tr class="trow" data-k="' + esc(t.key) + '"><td><span class="g ' + r.grade + '">' + r.grade + '</span></td><td>' + dt(t.openedAt) + '</td><td>' + (t.acct === 'replay' ? '<span class="tag">과거 재생</span>' : (t.app === 'nq' ? t.inst + ' ' + monTag(t) : t.inst)) + '</td><td class="' + (t.side === 'long' ? 'pos' : 'neg') + '">' + (t.side === 'long' ? '롱' : '숏') + '</td><td class="n">' + unit(t) + '</td><td class="n">' + dur(t.holdMs) + '</td><td class="n">' + (t.open ? '<span class="tag">진행 중</span>' : sm(t.net, t.app)) + '</td><td class="wide">' + (r.lite.mistakes.map((m) => '<span class="tag bad">' + esc(m.t.replace(/\(.*\)/, '')) + '</span>').join('') || '<span class="tag ok">깨끗</span>') + (FULL.has(t.key) ? '' : ' <span class="mut sm">(차트 전)</span>') + '</td></tr>';
     }
     h += '</tbody></table></div>';
     el.innerHTML = h;
@@ -255,8 +282,8 @@
     if (FULL.has(t.key)) return FULL.get(t.key);
     const mk = await Feed.forTrade(t);
     mk.ind = Ind.all(mk.bars, { vwapHour: t.app === 'nq' ? 22 : 0 });
-    if (t.app === 'btc') { try { mk.funding = await Feed.funding(t.openedAt - 86400e3, (t.closedAt || Date.now())); } catch (e) { mk.funding = null; } }
-    try { const d = await Feed.bars(t.app, '1d', t.openedAt - 21 * 86400e3, t.openedAt); const r = d.slice(-20).map((x) => (x.high - x.low) / x.close * 100); r.sort((a, b) => a - b); mk.dayRange = r.length >= 5 ? r[Math.floor(r.length / 2)] : null; } catch (e) { mk.dayRange = null; } // 하루 폭은 가운데 값(급변한 날에 덜 휘둘림)
+    if (t.app === 'btc') { try { mk.funding = await Feed.funding(t.openedAt - 86400e3, (t.closedAt || Date.now()), t.coin); } catch (e) { mk.funding = null; } }
+    try { const d = await Feed.bars(t.app === 'nq' ? 'nq' : 'btc:' + t.coin, '1d', t.openedAt - 21 * 86400e3, t.openedAt); const r = d.slice(-20).map((x) => (x.high - x.low) / x.close * 100); r.sort((a, b) => a - b); mk.dayRange = r.length >= 5 ? r[Math.floor(r.length / 2)] : null; } catch (e) { mk.dayRange = null; } // 하루 폭은 가운데 값(급변한 날에 덜 휘둘림)
     const r = Analyze.full(t, mk);
     r.mk = mk;
     FULL.set(t.key, r);
@@ -290,7 +317,7 @@
     }
   }
   function head(t, r) {
-    return '<h2><span class="g ' + r.grade + '">' + r.grade + '</span> ' + APPN[t.app] + ' ' + (t.side === 'long' ? '<span class="pos">롱</span>' : '<span class="neg">숏</span>') + ' ' + unit(t) + ' ' + monTag(t) + ' · ' + (t.open ? '진행 중' : sm(t.net, t.app)) + '</h2>' +
+    return '<h2><span class="g ' + r.grade + '">' + r.grade + '</span> ' + cname(t) + ' ' + (t.side === 'long' ? '<span class="pos">롱</span>' : '<span class="neg">숏</span>') + ' ' + unit(t) + ' ' + monTag(t) + ' · ' + (t.open ? '진행 중' : sm(t.net, t.app)) + '</h2>' +
       '<p class="mut sm">' + dt(t.openedAt) + ' → ' + (t.open ? '지금' : dt(t.closedAt)) + ' (' + dur(t.holdMs) + ', ' + Analyze.STYLE_KO[Analyze.styleOf(t.holdMs)] + ') · 평균 진입 ' + px(t.openAvg) + (t.closeAvg ? ' · 평균 정리 ' + px(t.closeAvg) : '') + ' · 끝: ' + esc(t.how) +
       (fin(t.eq0) ? ' · 시작 때 계좌 ' + money(t.eq0, t.app) : '') + (fin(r.lite.effLev) ? ' · 계좌 대비 ' + r.lite.effLev.toFixed(1) + '배' : '') + (fin(r.lite.r) ? ' · ' + r.lite.r.toFixed(2) + 'R' : '') + '</p>';
   }
@@ -308,11 +335,12 @@
   // 지금 변동성은 1시간봉 ATR(14)을 지난 약 200시간의 가운데 값과 견줘서 본다. 숫자는 공부용 계산이고 권유가 아니다.
   const VOL = {}; // 시장별로 2분 동안 다시 받지 않음
   async function volNow(app) {
-    const c = VOL[app];
+    const key = fk(app); // 코인은 종목마다 따로
+    const c = VOL[key];
     if (c && c.v && Date.now() - c.at < 120e3) return c.v;
     if (c && c.p) return c.p;
-    const p = volFetch(app); VOL[app] = { at: 0, p };
-    try { return await p; } catch (e) { delete VOL[app]; throw e; }
+    const p = volFetch(key); VOL[key] = { at: 0, p };
+    try { return await p; } catch (e) { delete VOL[key]; throw e; }
   }
   async function volFetch(app) {
     const b = await Feed.recent(app, '1h', 300);
@@ -336,7 +364,7 @@
   function renderCope() {
     const a = P.app, nq = a === 'nq';
     const el = $('v-cope');
-    let h = '<h2>' + MKT[a] + ' · 변동성이 클 때 대처법</h2><p class="lead">경제지표 발표나 큰 뉴스로 가격이 크게 흔들릴 때 쓰는 보수적인 순서예요. 맨 위 숫자는 지금 시세로 계산해요.</p>';
+    let h = '<h2>' + (nq ? MKT.nq : COINN[mc()] + ' 선물') + ' · 변동성이 클 때 대처법</h2><p class="lead">경제지표 발표나 큰 뉴스로 가격이 크게 흔들릴 때 쓰는 보수적인 순서예요. 맨 위 숫자는 지금 시세로 계산해요.</p>';
     h += '<div class="box live" id="volBox"><p class="mut">지금 변동성을 계산하는 중…</p></div>';
     h += '<h3>경제지표 발표 때: 전 · 순간 · 뒤</h3><div class="steps">' +
       '<div class="step"><h4>발표 전<small>30분~1시간 전</small></h4><ul><li>새로 들어가지 않기</li><li>들고 있으면 손절 주문을 미리 걸어 두기</li><li>크기가 크면 미리 줄이기</li></ul></div>' +
@@ -389,13 +417,14 @@
     let v;
     try { v = await volNow(a); } catch (e) { if (vb) vb.innerHTML = '<p class="neg">시세를 받지 못했어요: ' + esc(e.message) + '</p>'; if (hb) hb.innerHTML = holdHtml(a, null); return; }
     if (P.app !== a || !vb || !vb.isConnected) return;
+    const c = mc();
     const L = lvOf(v.ratio), nq = a === 'nq';
     const eq = D.info[a] && D.info[a].has ? D.info[a].cash : null;
     const stopNow = 2 * v.A, stopMed = 2 * v.med;
     let size = '';
     if (fin(eq) && eq > 0) {
       if (nq) { const n1 = Math.floor(eq * 0.01 / (stopNow * 2)), n0 = Math.floor(eq * 0.01 / (stopMed * 2)); size = '<p>실시간 계좌 ' + money(eq, 'nq') + ' · 1% 규칙(손절 = ATR 2배)으로 MNQ: 평소 <b>' + n0 + '계약</b> → 지금 <b class="' + (n1 < n0 ? 'wrn' : '') + '">' + n1 + '계약</b>' + (n1 < 1 ? ' <span class="wrn">(1계약도 1%를 넘어요 — 쉬거나 손절을 더 가까운 구조로)</span>' : '') + '</p>'; }
-      else { const q1 = eq * 0.01 / stopNow, q0 = eq * 0.01 / stopMed; size = '<p>실시간 계좌 ' + money(eq, 'btc') + ' · 1% 규칙(손절 = ATR 2배)으로 평소 <b>' + q0.toFixed(4) + ' BTC</b> → 지금 <b class="' + (q1 < q0 ? 'wrn' : '') + '">' + q1.toFixed(4) + ' BTC</b></p>'; }
+      else { const q1 = eq * 0.01 / stopNow, q0 = eq * 0.01 / stopMed; size = '<p>실시간 계좌 ' + money(eq, 'btc') + ' · 1% 규칙(손절 = ATR 2배)으로 ' + COINN[c] + ' 평소 <b>' + q0.toFixed(QD[c]) + ' ' + c + '</b> → 지금 <b class="' + (q1 < q0 ? 'wrn' : '') + '">' + q1.toFixed(QD[c]) + ' ' + c + '</b></p>'; }
     }
     const trend = v.last > v.e20 && v.e20 > v.e50 ? '<span class="pos">오름 추세</span> <small class="mut">가격 > 20EMA > 50EMA</small>' : v.last < v.e20 && v.e20 < v.e50 ? '<span class="neg">내림 추세</span> <small class="mut">가격 < 20EMA < 50EMA</small>' : '<span class="mut">방향 섞임</span> <small class="mut">20·50EMA 사이</small>';
     vb.innerHTML = '<p><b>지금 변동성</b> <span class="level ' + L.c + '">' + L.t + '</span> <span class="mut sm">1시간봉 · ' + dt(v.t) + ' 봉까지</span></p>' +
@@ -405,9 +434,11 @@
     if (hb && hb.isConnected) hb.innerHTML = holdHtml(a, v);
   }
   function holdHtml(a, v) {
-    const open = D.trades.filter((t) => t.open && t.app === a && t.acct === 'live'); // 과거 재생 계좌는 지금 시세와 시각이 달라 빼요
-    if (!open.length) return '<p><b>지금 들고 있는 포지션이 없어요.</b> ' + (v ? '참고로 지금 시세의 샹들리에 값은 롱 <b>' + px(v.hi22 - 3 * v.A) + '</b> · 숏 <b>' + px(v.lo22 + 3 * v.A) + '</b>이에요(1시간봉 최근 22봉 최고·최저 ± ATR 3배). 들어간 뒤에는 들어간 뒤의 최고·최저가로 다시 계산해요.' : '') + '</p>';
-    return '<p><b>지금 들고 있는 포지션</b></p>' + open.map((t) => {
+    const open = D.trades.filter((t) => t.open && t.app === a && t.acct === 'live' && (a === 'nq' || t.coin === mc())); // 과거 재생 계좌는 지금 시세와 시각이 달라 빼요 · 코인은 지금 시세를 받은 종목만
+    const others = a === 'nq' ? [] : D.trades.filter((t) => t.open && t.app === a && t.acct === 'live' && t.coin !== mc());
+    const note = others.length ? '<p class="mut sm">다른 코인 포지션(' + [...new Set(others.map((t) => t.coin))].join('·') + ')은 위 코인 버튼에서 그 종목을 고르면 봐요.</p>' : '';
+    if (!open.length) return note + '<p><b>지금 들고 있는 포지션이 없어요.</b> ' + (v ? '참고로 지금 시세의 샹들리에 값은 롱 <b>' + px(v.hi22 - 3 * v.A) + '</b> · 숏 <b>' + px(v.lo22 + 3 * v.A) + '</b>이에요(1시간봉 최근 22봉 최고·최저 ± ATR 3배). 들어간 뒤에는 들어간 뒤의 최고·최저가로 다시 계산해요.' : '') + '</p>';
+    return note + '<p><b>지금 들고 있는 포지션</b></p>' + open.map((t) => {
       const L = t.side === 'long';
       let s = '<div class="chk"><span class="ic">' + (L ? '🟢' : '🔴') + '</span><div><b>' + (L ? '롱' : '숏') + ' ' + unit(t) + ' ' + monTag(t) + ' · 평균 진입 ' + px(t.openAvg) + (t.acct === 'replay' ? ' <span class="tag">과거 재생</span>' : '') + '</b>';
       if (v) {
@@ -436,10 +467,10 @@
     const app = P.app, [tf, n] = $('mRange').value.split(':');
     $('mOut').innerHTML = '<p class="mut">시세를 받는 중…</p>';
     try {
-      const bars = await Feed.recent(app, tf, +n);
+      const bars = await Feed.recent(fk(app), tf, +n);
       const ind = Ind.all(bars, { vwapHour: app === 'nq' ? 22 : 0 });
       let funding = null;
-      if (app === 'btc') { try { funding = await Feed.funding(bars[0].time, Date.now()); } catch (e) {} }
+      if (app === 'btc') { try { funding = await Feed.funding(bars[0].time, Date.now(), mc()); } catch (e) {} }
       const evs = Analyze.events(bars, ind, { funding });
       const st = Analyze.eventStats(evs);
       if (mChart) { try { mChart.remove(); } catch (e) {} }
