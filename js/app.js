@@ -300,6 +300,17 @@
     const L = LITE.get(key);
     el.innerHTML = '<button class="btn back" id="btnBack">← 거래 목록</button>' + head(t, L) + '<p class="mut">차트와 그때 시세를 받는 중…</p>';
     $('btnBack').onclick = () => show('list');
+    // 나스닥 옛 재생 거래(하이퍼리퀴드에 시세가 없는 시기): 집 PC 10년 자료가 있어야 차트를 그림
+    if (t.app === 'nq' && t.openedAt < Date.now() - 4990 * 3600e3 && !Hist.ready && !(await Hist.warm())) {
+      const st = Hist.status();
+      el.innerHTML = '<button class="btn back" id="btnBack">← 거래 목록</button>' + head(t, L) +
+        '<div class="box">이 거래는 옛 시기(10년 자료로 재생한 거래)라 하이퍼리퀴드 시세가 없어요. 집 PC의 <b>클로드\\차트자료\\나스닥</b> 폴더를 연결하면 그때 1분봉으로 분석해요(이 브라우저 안에서만 읽고 어디에도 올리지 않아요).<br>' +
+        (st.can ? '<button class="btn" id="hiGo">' + (st.state === 'ask' ? '폴더 허용' : '차트자료 폴더 연결') + '</button>' : '<label class="btn">연도 파일 고르기<input type="file" id="hiFiles" multiple accept=".gz" hidden></label>') + '</div>' + checksHtml(t, L);
+      $('btnBack').onclick = () => show('list');
+      if ($('hiGo')) $('hiGo').onclick = async () => { try { if (await Hist.prepare()) openTrade(key); } catch (e) { toast('10년 자료를 못 열었어요', e.message, 'warn'); } };
+      if ($('hiFiles')) $('hiFiles').onchange = async () => { try { if (await Hist.addFiles($('hiFiles').files)) openTrade(key); else toast('파일 이름 확인', 'NAS100_1분_연도.csv.gz 파일을 골라 주세요', 'warn'); } catch (e) { toast('파일을 못 읽었어요', e.message, 'warn'); } };
+      return;
+    }
     let r;
     try { r = await fullOf(t); } catch (e) { el.insertAdjacentHTML('beforeend', '<div class="box neg">시세를 받지 못했어요: ' + esc(e.message) + '</div>' + checksHtml(t, L)); return; }
     if (el.classList.contains('hide')) return;
@@ -541,6 +552,7 @@
   window.addEventListener('focus', () => refresh());
 
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  Hist.init().catch(() => {}); // 나스닥 10년 자료 폴더를 기억하고 있는지만 확인(묻지 않음, 나스닥 선물 연습 앱과 같은 기억)
   setApp(P.app);
   refresh();
   show(P.tab === 'detail' ? 'list' : P.tab);
