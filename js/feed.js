@@ -9,10 +9,19 @@ const Feed = (() => {
   const OKX_BAR = { '1m': '1m', '5m': '5m', '15m': '15m', '1h': '1H', '4h': '4H', '1d': '1Dutc' };
   const cache = new Map();
 
+  // gate.js의 20초 제한은 GET에만 걸려서, POST(하이퍼리퀴드)는 여기서 20초를 두고 오류 글도 우리말로 바꾼다
   async function getJSON(url, body) {
-    const r = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : { cache: 'no-store' });
-    if (!r.ok) throw new Error('시세 서버 응답 ' + r.status);
-    return r.json();
+    const ac = body ? new AbortController() : null, cut = ac && setTimeout(() => ac.abort(), 20000);
+    try {
+      const r = await fetch(url, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ac.signal } : { cache: 'no-store' });
+      if (!r.ok) throw new Error('시세 서버 응답 ' + r.status);
+      const j = await r.json();
+      // OKX는 바쁠 때 정상 응답(200)에 오류 번호만 담아 보내기도 한다(빈 자료로 잘못 보지 않게)
+      if (j && typeof j.code === 'string' && j.code !== '0') throw new Error('시세 서버가 바빠요 ' + j.code);
+      return j;
+    } catch (e) {
+      throw new Error(e.name === 'AbortError' ? '인터넷이 느려서 답을 받지 못했어요' : e instanceof SyntaxError ? '시세 서버가 엉뚱한 답을 보냈어요' : body && e instanceof TypeError ? '인터넷 연결을 확인해 주세요' : e.message);
+    } finally { if (cut) clearTimeout(cut); }
   }
   const toBar = (t, o, h, l, c, v) => ({ time: +t, open: +o, high: +h, low: +l, close: +c, volume: +v });
 
@@ -20,7 +29,8 @@ const Feed = (() => {
     // 집 PC 10년 자료(hist.js)가 연결돼 있고 그 기간을 덮으면 그쪽 1분봉을 묶어 씀(옛 재생 거래)
     if (typeof Hist !== 'undefined' && Hist.ready && to <= Hist.to && to > Hist.from) return Hist.between(tf, Math.max(from, Hist.from), to);
     const rows = await getJSON('https://api.hyperliquid.xyz/info', { type: 'candleSnapshot', req: { coin: 'xyz:XYZ100', interval: tf, startTime: Math.floor(from), endTime: Math.floor(to) } });
-    return (Array.isArray(rows) ? rows : []).map((r) => toBar(r.t, r.o, r.h, r.l, r.c, r.v)).sort((a, b) => a.time - b.time);
+    if (!Array.isArray(rows)) throw new Error('시세 서버가 엉뚱한 답을 보냈어요');
+    return rows.map((r) => toBar(r.t, r.o, r.h, r.l, r.c, r.v)).sort((a, b) => a.time - b.time);
   }
   const coinOf = (app) => (/^btc:(BTC|ETH|SOL|XRP)$/.test(app || '') ? app.slice(4) : 'BTC');
   // ---- 코인 10년 과거(v0.4.0): OKX 1분봉은 2020년(솔라나 2021년)부터라, 그 전은 바이낸스 선물 → 바이낸스 현물 → 비트스탬프 순서로(코인 선물 모의투자 v0.7.0과 같음) ----
@@ -48,7 +58,9 @@ const Feed = (() => {
           bars = ((j.data && j.data.ohlc) || []).map((r) => toBar(r.timestamp * 1000, r.open, r.high, r.low, r.close, r.volume)).sort((a, b) => a.time - b.time);
         } else {
           const base = s.id === 'bnf' ? 'https://fapi.binance.com/fapi/v1/klines' : 'https://api.binance.com/api/v3/klines';
-          bars = (await getJSON(base + '?symbol=' + k + 'USDT&interval=' + tf + '&limit=1000&endTime=' + (endMs - 1))).map((r) => toBar(r[0], r[1], r[2], r[3], r[4], r[5]));
+          const rows = await getJSON(base + '?symbol=' + k + 'USDT&interval=' + tf + '&limit=1000&endTime=' + (endMs - 1));
+          if (!Array.isArray(rows)) throw new Error('시세 서버가 엉뚱한 답을 보냈어요');
+          bars = rows.map((r) => toBar(r[0], r[1], r[2], r[3], r[4], r[5]));
         }
         bars = bars.filter((b) => b.time < endMs);
         if (bars.length) return bars;
@@ -86,7 +98,7 @@ const Feed = (() => {
   async function bars(app, tf, from, to) {
     const k = app + tf + Math.floor(from / TF_MS[tf]) + ':' + Math.floor(to / TF_MS[tf]);
     if (cache.has(k)) return cache.get(k);
-    const p = (app === 'nq' ? nq(tf, from, to) : btc(tf, from, to, coinOf(app))).catch((e) => { cache.delete(k); throw e; });
+    const p = (app === 'nq' ? nq(tf, from, to) : btc(tf, from, to, coinOf(app))).then((b) => { if (!b.length) cache.delete(k); return b; }).catch((e) => { cache.delete(k); throw e; });
     cache.set(k, p);
     return p;
   }
@@ -101,7 +113,9 @@ const Feed = (() => {
   // 최근 시장(장면 찾기용)
   async function recent(app, tf, n) {
     const ms = TF_MS[tf], to = Date.now();
-    return bars(app, tf, to - n * ms, to);
+    const b = await bars(app, tf, to - n * ms, to);
+    if (!b.length) throw new Error('받은 시세가 비어 있어요');
+    return b;
   }
   async function funding(from, to, coin) {
     const k = coin || 'BTC', out = [];

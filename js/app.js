@@ -82,7 +82,7 @@
     document.body.classList.toggle('a-btc', a === 'btc'); document.body.classList.toggle('a-nq', a === 'nq');
     document.querySelectorAll('#mktSw button').forEach((b) => { const on = b.dataset.a === a; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
     $('coinSw').classList.toggle('hide', a !== 'btc');
-    setMName();
+    setMName(); mSeq++; // 받는 중이던 옛 시장 장면은 버림
     $('mOut').innerHTML = ''; if (mChart) { try { mChart.remove(); } catch (e) {} mChart = null; } $('mChart').innerHTML = '';
   }
   function setMName() { $('mName').textContent = P.app === 'nq' ? '나스닥100 선물 (XYZ100 시세)' : COINN[mc()] + ' 선물 (OKX ' + mc() + '-USDT)' + (P.coin === 'all' ? ' · 코인을 고르면 그 시세' : ''); }
@@ -95,11 +95,12 @@
   }
   $('coinSw').onclick = (e) => {
     const b = e.target.closest('button'); if (!b || b.dataset.c === P.coin) return;
-    P.coin = b.dataset.c; saveP(); setMName();
+    P.coin = b.dataset.c; saveP(); setMName(); mSeq++;
     $('mOut').innerHTML = ''; if (mChart) { try { mChart.remove(); } catch (e2) {} mChart = null; } $('mChart').innerHTML = '';
     refresh();
   };
   $('mktSw').onclick = (e) => { const b = e.target.closest('button'); if (b && b.dataset.a !== P.app) { setApp(b.dataset.a); FULL.clear(); refresh(); } };
+  document.addEventListener('click', (e) => { if (e.target.closest('[data-again]')) render(); }); // '다시 받기' 단추
   $('fAcct').onchange = () => { P.acct = $('fAcct').value; saveP(); refresh(); };
   function render() {
     if (P.tab === 'sum') renderSum();
@@ -121,7 +122,7 @@
   };
   function makeChart(el, bars, ind, marks, lines, ms) {
     el.innerHTML = '';
-    if (!LW) { el.innerHTML = '<p class="mut" style="padding:12px">차트 프로그램을 받지 못했어요(인터넷 확인).</p>'; return null; }
+    if (!LW) { el.innerHTML = '<p class="mut" style="padding:12px">차트 프로그램을 받지 못했어요(인터넷 확인). <button type="button" onclick="location.reload()" style="min-height:44px;padding:0 14px">다시 불러오기</button></p>'; return null; }
     const ch = LW.createChart(el, {
       autoSize: true, layout: { background: { color: '#000' }, textColor: '#a3a3a3', fontSize: 11 },
       grid: { vertLines: { color: '#111' }, horzLines: { color: '#111' } }, rightPriceScale: { borderColor: '#262626' },
@@ -238,9 +239,9 @@
         if (!z) continue;
         const c = mc();
         if (a !== 'nq') { const st = Math.pow(10, -QD[c]); z.btc = +(Math.floor(z.btc / st + 1e-9) * st).toFixed(QD[c]); z.notionalX = z.btc * price / eq; }
-        if (a === 'nq') h += '<p><b>나스닥</b> 계좌 ' + money(eq, 'nq') + ' → 한 번에 잃어도 되는 돈 1% = <b>' + money(z.risk, 'nq') + '</b>. 손절 거리 ATR 2배(1시간봉) = ' + z.stop.toFixed(1) + '포인트 → ' + (z.mnq > 0 ? '<b>MNQ ' + z.mnq + '계약</b>' : '<b class="wrn">MNQ 1계약도 1%를 넘어요</b>(1계약 손절 손실 = 계좌의 ' + pct(z.stop * 2 / eq * 100, 2) + '). 손절을 더 가까운 구조로 잡거나(짧은 봉) 쉬기') + (z.nq ? ' 또는 NQ ' + z.nq + '계약' : ' (NQ는 1계약도 너무 큼)') + '. 2%까지 늘려도 MNQ ' + z.mnqMax + '계약.' + (z.mnq > 0 ? ' 이때 쓰는 증거금은 계좌의 ' + pct(z.mnq * 4054 / eq * 100) + '.' : '') + '</p>';
+        if (a === 'nq') h += '<p><b>나스닥</b> 계좌 ' + money(eq, 'nq') + ' → 한 번에 잃어도 되는 돈 1% = <b>' + money(z.risk, 'nq') + '</b>. 손절 거리 ATR 2배(1시간봉) = ' + z.stop.toFixed(1) + '포인트 → ' + (z.mnq > 0 ? '<b>MNQ ' + z.mnq + '계약</b>' : '<b class="wrn">MNQ 1계약도 1%를 넘어요</b>(1계약 손절 손실 = 계좌의 ' + pct(z.stop * 2 / eq * 100, 2) + '). 손절을 더 가까운 구조로 잡거나(짧은 봉) 쉬기') + (z.nq ? ' 또는 NQ ' + z.nq + '계약' : ' (NQ는 1계약도 너무 큼)') + '. 2%까지 늘려도 MNQ ' + z.mnqMax + '계약.' + (z.mnq > 0 ? ' 이때 쓰는 증거금은 계좌의 ' + pct(z.mnq * 4613 / eq * 100) + '.' : '') + '</p>';
         else h += '<p><b>' + COINN[c] + '</b> 계좌 ' + money(eq, 'btc') + ' → 1% = <b>' + money(z.risk, 'btc') + '</b>. 손절 거리 ATR 2배(1시간봉) = ' + px(z.stop) + ' USDT → <b>' + z.btc + ' ' + c + '</b> (계좌의 ' + z.notionalX.toFixed(1) + '배 크기). 레버리지 10배면 증거금은 계좌의 ' + pct(z.btc * price / 10 / eq * 100) + '.</p>';
-      } catch (e) { h += '<p class="mut">' + APPN[a] + ' 시세를 받지 못했어요: ' + esc(e.message) + '</p>'; }
+      } catch (e) { h += '<p class="mut">' + APPN[a] + ' 시세를 받지 못했어요: ' + esc(e.message) + ' <button class="btn" data-again>다시 받기</button></p>'; }
     }
     h += '<p class="mut sm">"보유 증거금의 몇 %로 시작"은 정해진 표준이 없어요. 대신 손절에 걸렸을 때 잃는 돈을 계좌의 1%로 맞추는 게 여러 출처(CME 교육·터틀 규칙)가 권하는 보수적인 방법이에요. 스윙처럼 더 긴 봉으로 손절을 넓히면 수량은 그만큼 줄여요.</p>';
     if (box.isConnected) box.innerHTML = h;
@@ -281,6 +282,7 @@
   async function fullOf(t) {
     if (FULL.has(t.key)) return FULL.get(t.key);
     const mk = await Feed.forTrade(t);
+    if (!mk.bars.length) throw new Error('받은 시세가 비어 있어요');
     mk.ind = Ind.all(mk.bars, { vwapHour: t.app === 'nq' ? 22 : 0 });
     if (t.app === 'btc') { try { mk.funding = await Feed.funding(t.openedAt - 86400e3, (t.closedAt || Date.now()), t.coin); } catch (e) { mk.funding = null; } }
     try { const d = await Feed.bars(t.app === 'nq' ? 'nq' : 'btc:' + t.coin, '1d', t.openedAt - 21 * 86400e3, t.openedAt); const r = d.slice(-20).map((x) => (x.high - x.low) / x.close * 100); r.sort((a, b) => a - b); mk.dayRange = r.length >= 5 ? r[Math.floor(r.length / 2)] : null; } catch (e) { mk.dayRange = null; } // 하루 폭은 가운데 값(급변한 날에 덜 휘둘림)
@@ -291,10 +293,11 @@
   }
 
   // ---------- 거래 하나 자세히 ----------
-  let detChart = null;
+  let detChart = null, dSeq = 0; // dSeq: 늦게 온 답이 나중에 연 거래를 덮지 않게
   async function openTrade(key) {
     const t = D.trades.find((x) => x.key === key);
     if (!t) return;
+    const my = ++dSeq;
     for (const v of ['sum', 'list', 'cope', 'mkt', 'rules', 'set']) $('v-' + v).classList.add('hide');
     const el = $('v-detail'); el.classList.remove('hide'); window.scrollTo(0, 0);
     const L = LITE.get(key);
@@ -302,6 +305,7 @@
     $('btnBack').onclick = () => show('list');
     // 나스닥 옛 재생 거래(하이퍼리퀴드에 시세가 없는 시기): 집 PC 10년 자료가 있어야 차트를 그림
     if (t.app === 'nq' && t.openedAt < Date.now() - 4990 * 3600e3 && !Hist.ready && !(await Hist.warm())) {
+      if (my !== dSeq) return;
       const st = Hist.status();
       el.innerHTML = '<button class="btn back" id="btnBack">← 거래 목록</button>' + head(t, L) +
         '<div class="box">이 거래는 옛 시기(10년 자료로 재생한 거래)라 하이퍼리퀴드 시세가 없어요. 집 PC의 <b>클로드\\차트자료\\나스닥</b> 폴더를 연결하면 그때 1분봉으로 분석해요(이 브라우저 안에서만 읽고 어디에도 올리지 않아요).<br>' +
@@ -312,8 +316,13 @@
       return;
     }
     let r;
-    try { r = await fullOf(t); } catch (e) { el.insertAdjacentHTML('beforeend', '<div class="box neg">시세를 받지 못했어요: ' + esc(e.message) + '</div>' + checksHtml(t, L)); return; }
-    if (el.classList.contains('hide')) return;
+    try { r = await fullOf(t); } catch (e) {
+      if (my !== dSeq) return;
+      el.innerHTML = '<button class="btn back" id="btnBack">← 거래 목록</button>' + head(t, L) + '<div class="box neg">시세를 받지 못했어요: ' + esc(e.message) + ' <button class="btn" id="btnRe">다시 받기</button></div>' + checksHtml(t, L);
+      $('btnBack').onclick = () => show('list'); $('btnRe').onclick = () => openTrade(key);
+      return;
+    }
+    if (my !== dSeq || el.classList.contains('hide')) return;
     let h = '<button class="btn back" id="btnBack">← 거래 목록</button>' + head(t, r);
     h += '<p class="mut sm">' + r.tf + '봉 · ATR(14) ' + px(r.atr) + (r.err ? ' · ' + esc(r.err) : '') + '</p><div id="dChart" class="chart"></div>' + LEGEND;
     h += checksHtml(t, r);
@@ -426,7 +435,7 @@
   async function fillVol(a) {
     const vb = $('volBox'), hb = $('holdBox');
     let v;
-    try { v = await volNow(a); } catch (e) { if (vb) vb.innerHTML = '<p class="neg">시세를 받지 못했어요: ' + esc(e.message) + '</p>'; if (hb) hb.innerHTML = holdHtml(a, null); return; }
+    try { v = await volNow(a); } catch (e) { if (vb) vb.innerHTML = '<p class="neg">시세를 받지 못했어요: ' + esc(e.message) + ' <button class="btn" data-again>다시 받기</button></p>'; if (hb) hb.innerHTML = holdHtml(a, null); return; }
     if (P.app !== a || !vb || !vb.isConnected) return;
     const c = mc();
     const L = lvOf(v.ratio), nq = a === 'nq';
@@ -471,17 +480,20 @@
   }
 
   // ---------- 시장 장면 ----------
-  let mChart = null;
+  let mChart = null, mSeq = 0; // mSeq: 늦게 온 답이 바꾼 시장·코인·기간을 덮지 않게
   $('mRange').onchange = () => { P.mRange = $('mRange').value; saveP(); };
   $('mGo').onclick = loadMarket;
   async function loadMarket() {
+    const my = ++mSeq;
     const app = P.app, [tf, n] = $('mRange').value.split(':');
     $('mOut').innerHTML = '<p class="mut">시세를 받는 중…</p>';
     try {
       const bars = await Feed.recent(fk(app), tf, +n);
+      if (my !== mSeq) return;
       const ind = Ind.all(bars, { vwapHour: app === 'nq' ? 22 : 0 });
       let funding = null;
       if (app === 'btc') { try { funding = await Feed.funding(bars[0].time, Date.now(), mc()); } catch (e) {} }
+      if (my !== mSeq) return;
       const evs = Analyze.events(bars, ind, { funding });
       const st = Analyze.eventStats(evs);
       if (mChart) { try { mChart.remove(); } catch (e) {} }
@@ -496,7 +508,7 @@
       h += playbook();
       $('mOut').innerHTML = h;
       labelTables($('mOut'));
-    } catch (e) { $('mOut').innerHTML = '<div class="box neg">시세를 받지 못했어요: ' + esc(e.message) + '</div>'; }
+    } catch (e) { if (my === mSeq) $('mOut').innerHTML = '<div class="box neg">시세를 받지 못했어요: ' + esc(e.message) + '</div>'; }
   }
   function verdict(s) {
     if (!fin(s.chase) || !fin(s.wait)) return '<span class="mut">비교 못 함</span>';

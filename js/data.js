@@ -65,7 +65,7 @@ const Data = (() => {
       const exits = mine.filter((f) => !/진입|추매/.test(f.act || '')).map((f) => ({ qty: f.qty, px: f.px, t: f.t, pnl: f.pnl, act: f.act }));
       const eq0 = h.eq0 != null ? h.eq0 : (() => { const c = cashAt(t0); return c != null ? c : null; })();
       const liq = /강제/.test(h.how || '');
-      const im1 = app === 'nq' ? ((S.spec && S.spec.im) || (inst === 'MNQ' ? 4054 : 40541)) : null;
+      const im1 = app === 'nq' ? ((S.spec && S.spec.im) || (inst === 'MNQ' ? 4613 : 46125)) : null;
       const notional = (h.maxQty || 0) * (h.openAvg || 0) * mult;
       out.push({
         key: app + ':' + acct + ':' + (h.id || t0) + ':' + t0,
